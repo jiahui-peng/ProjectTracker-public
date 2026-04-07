@@ -31,9 +31,38 @@
   .pt-login-err { color: #E03131; font-size: 13px; min-height: 18px; }
 
   /* ─── Floating auth bar ─── */
-  #pt-auth-bar { position: fixed; top: 12px; right: 12px; display: flex; gap: 6px; z-index: 9999; }
+  #pt-auth-bar { position: fixed; top: 12px; right: 12px; display: flex; gap: 6px; z-index: 9999; align-items: center; }
   #pt-auth-bar button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid #dee2e6; background: rgba(255,255,255,0.9); backdrop-filter: blur(8px); cursor: pointer; font-size: 14px; display: flex; align-items: center; justify-content: center; color: #495057; transition: all .15s; padding: 0; }
   #pt-auth-bar button:hover { background: #1a1a1a; color: #fff; border-color: #1a1a1a; }
+  #pt-sync-dot { width: 8px; height: 8px; border-radius: 50%; background: #adb5bd; transition: background .2s; margin-right: 2px; }
+  #pt-sync-dot.synced { background: #2B8A3E; }
+  #pt-sync-dot.dirty, #pt-sync-dot.pushing, #pt-sync-dot.loading { background: #F08C00; animation: pt-pulse 1.2s ease-in-out infinite; }
+  #pt-sync-dot.error, #pt-sync-dot.conflict { background: #E03131; }
+  @keyframes pt-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+  /* ─── Settings modal ─── */
+  #pt-modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.4); backdrop-filter: blur(4px); z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  #pt-modal { background: #fff; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.2); max-width: 480px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 28px 32px; font-size: 14px; color: #1a1a1a; }
+  #pt-modal h2 { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
+  #pt-modal h3 { font-size: 14px; font-weight: 600; margin-top: 18px; margin-bottom: 8px; color: #495057; }
+  #pt-modal p { color: #495057; line-height: 1.5; margin-bottom: 10px; }
+  #pt-modal ol { padding-left: 20px; margin-bottom: 10px; color: #495057; line-height: 1.7; font-size: 13px; }
+  #pt-modal li { margin-bottom: 4px; }
+  #pt-modal a { color: #1971c2; text-decoration: none; }
+  #pt-modal a:hover { text-decoration: underline; }
+  #pt-modal code { background: #f1f3f5; padding: 1px 6px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; }
+  #pt-modal input[type="password"], #pt-modal input[type="text"] { width: 100%; padding: 10px 12px; font-size: 13px; border: 1.5px solid #dee2e6; border-radius: 8px; outline: none; font-family: ui-monospace, SFMono-Regular, monospace; transition: border-color .15s; }
+  #pt-modal input[type="password"]:focus, #pt-modal input[type="text"]:focus { border-color: #1a1a1a; }
+  #pt-modal .pt-btn-row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  #pt-modal button { padding: 9px 14px; font-size: 13px; font-weight: 500; border: 1px solid #dee2e6; background: #fff; color: #1a1a1a; border-radius: 8px; cursor: pointer; font-family: inherit; transition: all .15s; }
+  #pt-modal button:hover { background: #f8f9fa; }
+  #pt-modal button.primary { background: #1a1a1a; color: #fff; border-color: #1a1a1a; }
+  #pt-modal button.primary:hover { background: #333; }
+  #pt-modal button.danger { color: #E03131; border-color: #ffc9c9; }
+  #pt-modal button.danger:hover { background: #fff5f5; }
+  #pt-modal .pt-status-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #f8f9fa; border-radius: 8px; font-size: 13px; color: #495057; margin-top: 12px; }
+  #pt-modal .pt-close-x { position: absolute; top: 12px; right: 12px; width: 28px; height: 28px; border: none; background: transparent; color: #868e96; font-size: 20px; cursor: pointer; padding: 0; }
+  #pt-modal-card-wrap { position: relative; }
 </style>
 </head>
 <body>
@@ -47,14 +76,23 @@
 const PT_AUTH_KEY = "project-tracker-auth";
 const PT_PWHASH_KEY = "project-tracker-pwhash";
 const PT_DATA_KEY = "project-tracker-data";
+const PT_TOKEN_KEY = "project-tracker-gh-token";
+const PT_SHA_KEY = "project-tracker-gh-sha";
 const PT_DEFAULT_HASH = "19e9f4d83e464a8c704905c8ee8705e8420950940706b614b1499ab4158f2183";
 
-// ─── One-time data seed ───
-// Idempotent: only seeds if PT_DATA_KEY is missing in this browser's localStorage.
-// Once a user has any data here, this seed is ignored forever (so edits never get clobbered).
-// To re-seed: clear localStorage for this site, or run localStorage.removeItem("project-tracker-data") in console.
-const PT_SEED_DATA = '{"projects":[{"id":"jq0e4ium","name":"PhD project","tasks":[{"id":"qfz7mmsp","title":"准备ppt for Fairhall lab meeting","done":true,"priority":"medium","startDate":"2026-03-21","dueDate":"2026-03-22","tags":[],"subtasks":[],"color":"hsl(234, 52%, 72%)"},{"id":"xddfewty","title":"列出任务列表","done":true,"priority":"medium","startDate":"2026-03-21","dueDate":"2026-03-22","tags":[],"subtasks":[],"color":""},{"id":"bdopo76k","title":"完成和Alison讨论的分析","done":false,"priority":"medium","startDate":"2026-03-31","dueDate":"2026-04-05","tags":[],"subtasks":[{"id":"95wnn844","title":"song analysis: Preserve time axis for analysis match the song metric ys","done":false},{"id":"28h5fix7","title":"control for the 2d regulation map on only 1st Motifs","done":false},{"id":"8ug1yvi5","title":"find HVCra/x projector hints: 1) ROI size 2) #burst/amp in motif  3)spontaneous activity in no song","done":false},{"id":"gtkxmzui","title":"!!! Directed song <- participation is more concentrated in some HVC neurons?","done":false},{"id":"91k9ouwk","title":"!!! Female call during directed song trigger what HVC response in imaged bird?","done":false},{"id":"jdahwu67","title":"Fairhall lab meeting: Neuron similarity analysis (not motif trial similarity analysis)","done":false},{"id":"ek77dhsy","title":"baseline/ previous peak to next peak correlation as a function of time","done":false},{"id":"eprugv5e","title":"detailed song analysis: does MD/FD drag from U more similar than JD drag ","done":false},{"id":"8wdvutgf","title":"time drift in song!!","done":false}],"color":"hsl(197, 49%, 61%)"},{"id":"js2a6ue9","title":"完善figure panels","done":false,"priority":"medium","startDate":"2026-03-31","dueDate":"2026-04-11","tags":[],"subtasks":[{"id":"6wyqj5e7","title":"思考画出figure4 learning+ lesion对应的panel草图","done":false},{"id":"onnbbs77","title":"思考和画出每个figure对应的sup的草图","done":false},{"id":"cp6buf8t","title":"按照优先级画出每个figure panel对应的plot 并且整理到一个ppt中","done":false}],"color":"hsl(204, 100%, 70%)"},{"id":"mp0ywofo","title":"目标：4月底完成初稿","done":false,"priority":"medium","startDate":"2026-04-30","dueDate":"2026-05-01","tags":[],"subtasks":[{"id":"rskqaf21","title":"目标：4月底完成初稿","done":false}],"color":""},{"id":"x05om6a2","title":"GRC bird meeting","done":false,"priority":"medium","startDate":"","dueDate":"","tags":[],"subtasks":[{"id":"b8him1a5","title":"写title+abs","done":false},{"id":"clczuolc","title":"做海报，准备talk（chen retreat给talk）","done":false}],"color":"hsl(263, 58%, 62%)"},{"id":"gevbry2o","title":"找paper说alternative这个现象的","done":false,"priority":"medium","startDate":"","dueDate":"","tags":[],"subtasks":[],"color":""}],"createdAt":1774223690338},{"id":"gk8cw7kk","name":"NeuroInterp Project","tasks":[{"id":"hfc7s7ck","title":"用claude+notebookLM学习已有的研究","done":true,"priority":"medium","startDate":"2026-03-23","dueDate":"2026-04-08","tags":[],"subtasks":[{"id":"ob0pnmfd","title":"在子任务中列出学习的内容","done":false},{"id":"7fyk122x","title":"https://transformer-circuits.pub/2025/attribution-graphs/biology.html","done":false}],"color":""},{"id":"wxkkvden","title":"AIinBio的摘要","done":true,"priority":"medium","startDate":"2026-03-23","dueDate":"2026-03-25","tags":[],"subtasks":[],"color":"hsl(340, 44%, 74%)"},{"id":"vme2sz9b","title":"学习pretrain posttraining","done":true,"priority":"medium","startDate":"2026-04-04","dueDate":"2026-04-05","tags":[],"subtasks":[],"color":""},{"id":"1o8wbhmc","title":"学习中胖文章","done":true,"priority":"medium","startDate":"2026-04-04","dueDate":"2026-04-05","tags":[],"subtasks":[],"color":""},{"id":"90omwdod","title":"学习dan yamin 做的啥，思考合理的neuron foundation model应该如何","done":false,"priority":"medium","startDate":"","dueDate":"","tags":[],"subtasks":[],"color":""},{"id":"k6dm95dh","title":"学习AI知识","done":true,"priority":"medium","startDate":"2026-04-04","dueDate":"2026-04-06","tags":[],"subtasks":[{"id":"fzqv5slk","title":"CNN","done":true},{"id":"kepl34uj","title":"transformer","done":true}],"color":""},{"id":"f3t3jg1w","title":"claude写代码看GPT2-fact","done":false,"priority":"medium","startDate":"","dueDate":"","tags":[],"subtasks":[],"color":""}],"createdAt":1774223708920},{"id":"9jh65r6i","name":"fellow application","tasks":[{"id":"a71d4yzm","title":"写schmit fellow的两个文件","done":false,"priority":"medium","startDate":"","dueDate":"2026-04-08","tags":[],"subtasks":[],"color":""}],"createdAt":1774234035138},{"id":"meetfyi8","name":"Allen institute data project","tasks":[{"id":"9qi7dnxw","title":"思考 好的neuron foundation model应该是怎样的","done":false,"priority":"medium","startDate":"","dueDate":"","tags":[],"subtasks":[],"color":""},{"id":"b2w9lwaj","title":"看allen有什么data","done":false,"priority":"medium","startDate":"","dueDate":"","tags":[],"subtasks":[],"color":""}],"createdAt":1775461789433}],"trash":[{"_trashId":"98ox6x16","type":"task","item":{"id":"oxxdzash","title":"写schmit fellow的两个文件","done":false,"priority":"medium","startDate":"2026-04-04","dueDate":"2026-04-08","tags":[],"subtasks":[],"color":""},"projectId":"gk8cw7kk","projectName":"NeuroInterp Project","deletedAt":1775461744290},{"_trashId":"4rcgm012","type":"task","item":{"id":"at9xzmr9","title":"目标：五月中旬完成尝试的小project","done":false,"priority":"medium","startDate":"","dueDate":"","tags":[],"subtasks":[{"id":"h54srw7w","title":"开会时间 May 26 - 31, 2026","done":false},{"id":"b2vvvsug","title":"从现在开始到毕业前，多做一些这样的neuronAI尝试","done":false}],"color":"hsl(360, 93%, 78%)"},"projectId":"gk8cw7kk","projectName":"NeuroInterp Project","deletedAt":1775461741453},{"_trashId":"7exsd5ec","type":"task","item":{"id":"dm9fmjgj","title":"申请schmidt fellowship","done":true,"priority":"medium","startDate":"","dueDate":"","tags":[],"subtasks":[{"id":"zg8zicl3","title":"https://schmidtsciencefellows.org/","done":false},{"id":"k9362jyc","title":"发email询问caltech内推","done":true}],"color":""},"projectId":"9jh65r6i","projectName":"fellow application","deletedAt":1775461730138},{"_trashId":"tkx2z86h","type":"task","item":{"id":"dcpgj2a7","title":"完成一些尝试性的neuro+AI project 学习AI","done":false,"priority":"medium","startDate":"","dueDate":"","tags":[],"subtasks":[{"id":"96w1zikz","title":"1. AIinBio: 用neuroscience的范式理解LLM/NN","done":false}],"color":""},"projectId":"9jh65r6i","projectName":"fellow application","deletedAt":1775461727752}]}';
-try { if (!localStorage.getItem(PT_DATA_KEY)) localStorage.setItem(PT_DATA_KEY, PT_SEED_DATA); } catch (e) { console.error("seed failed", e); }
+// ─── Cloud sync (GitHub Contents API) ───
+// Data lives in the `db` branch of the same repo as `data.json`. The branch is
+// NOT served by GitHub Pages, and the repo is private, so the only way to read
+// `data.json` is via the GitHub API with a valid PAT. No data ships in main.
+const PT_REPO = "jiahui-peng/ProjectTracker";
+const PT_DATA_BRANCH = "db";
+const PT_DATA_FILE = "data.json";
+const PT_API_BASE = "https://api.github.com/repos/" + PT_REPO + "/contents/" + PT_DATA_FILE;
+
+// Bypass the monkey-patched setItem when sync needs to write to localStorage,
+// so a remote-pull doesn't immediately re-trigger a push.
+const _ptOrigSetItem = Storage.prototype.setItem;
+function ptWriteLocalNoSync(k, v) { _ptOrigSetItem.call(localStorage, k, v); }
 
 async function ptSha256(text) {
   const buf = new TextEncoder().encode(text);
@@ -82,6 +120,252 @@ window.__ptChangePassword = async function() {
   if (np !== np2) { alert("两次输入不一致"); return; }
   ptSetHash(await ptSha256(np));
   alert("密码已更新");
+};
+
+// ─── Sync state ───
+let ptSyncState = "idle";   // idle | loading | synced | dirty | pushing | conflict | error
+let ptSyncError = "";
+let ptPushTimer = null;
+
+function ptHasToken() { return !!localStorage.getItem(PT_TOKEN_KEY); }
+
+function ptUpdateSyncStatus(state, err) {
+  ptSyncState = state;
+  ptSyncError = err || "";
+  const dot = document.getElementById("pt-sync-dot");
+  if (dot) {
+    dot.className = "";
+    if (state) dot.classList.add(state);
+    dot.title = ptSyncStatusText();
+  }
+  const sLine = document.getElementById("pt-sync-status-line");
+  if (sLine) sLine.textContent = ptSyncStatusText();
+}
+
+function ptSyncStatusText() {
+  if (!ptHasToken()) return "未配置同步（仅本地保存）";
+  switch (ptSyncState) {
+    case "loading": return "正在拉取远程数据…";
+    case "synced": return "已同步 ✓";
+    case "dirty": return "有未同步的修改…";
+    case "pushing": return "正在保存到云端…";
+    case "conflict": return "同步冲突";
+    case "error": return "同步失败：" + ptSyncError;
+    default: return "等待修改…";
+  }
+}
+
+// UTF-8 safe base64 helpers (handles Chinese characters)
+function ptB64encode(str) {
+  return btoa(String.fromCharCode.apply(null, new TextEncoder().encode(str)));
+}
+function ptB64decode(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+async function ptFetchRemote() {
+  const token = localStorage.getItem(PT_TOKEN_KEY);
+  if (!token) return null;
+  const url = PT_API_BASE + "?ref=" + PT_DATA_BRANCH;
+  const resp = await fetch(url, {
+    headers: { Authorization: "token " + token, Accept: "application/vnd.github+json" },
+    cache: "no-store",
+  });
+  if (resp.status === 404) return { content: null, sha: null };
+  if (!resp.ok) {
+    const txt = await resp.text();
+    throw new Error("HTTP " + resp.status + ": " + txt.slice(0, 200));
+  }
+  const data = await resp.json();
+  return { content: ptB64decode(data.content.replace(/\n/g, "")), sha: data.sha };
+}
+
+async function ptPutRemote(jsonStr, sha) {
+  const token = localStorage.getItem(PT_TOKEN_KEY);
+  if (!token) return null;
+  const body = {
+    message: "sync from " + (navigator.platform || "browser") + " @ " + new Date().toISOString(),
+    content: ptB64encode(jsonStr),
+    branch: PT_DATA_BRANCH,
+  };
+  if (sha) body.sha = sha;
+  const resp = await fetch(PT_API_BASE, {
+    method: "PUT",
+    headers: { Authorization: "token " + token, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return resp;
+}
+
+async function ptDoPush() {
+  if (!ptHasToken()) return;
+  const data = localStorage.getItem(PT_DATA_KEY);
+  if (data == null) return;
+  ptUpdateSyncStatus("pushing");
+  try {
+    let sha = localStorage.getItem(PT_SHA_KEY) || null;
+    let resp = await ptPutRemote(data, sha);
+    if (resp.status === 409 || resp.status === 422) {
+      // SHA mismatch — another device pushed since our last pull.
+      // Per user choice: last write wins, but warn first.
+      ptUpdateSyncStatus("conflict");
+      const overwrite = confirm(
+        "⚠️ 同步冲突\n\n" +
+        "另一台设备已经修改了云端数据。\n\n" +
+        "[确定] 用本地版本覆盖云端（远程修改将丢失）\n" +
+        "[取消] 重新加载页面，丢弃本地未同步的修改"
+      );
+      if (!overwrite) {
+        ptWriteLocalNoSync(PT_DATA_KEY, "");
+        ptWriteLocalNoSync(PT_SHA_KEY, "");
+        location.reload();
+        return;
+      }
+      // Fetch latest sha and retry once
+      const latest = await ptFetchRemote();
+      if (latest && latest.sha) ptWriteLocalNoSync(PT_SHA_KEY, latest.sha);
+      resp = await ptPutRemote(data, latest && latest.sha);
+    }
+    if (!resp.ok) {
+      const txt = await resp.text();
+      throw new Error("HTTP " + resp.status + ": " + txt.slice(0, 200));
+    }
+    const result = await resp.json();
+    ptWriteLocalNoSync(PT_SHA_KEY, result.content.sha);
+    ptUpdateSyncStatus("synced");
+  } catch (e) {
+    console.error("sync push failed", e);
+    ptUpdateSyncStatus("error", e.message || String(e));
+  }
+}
+
+function ptQueuePush() {
+  if (!ptHasToken()) return;
+  if (ptPushTimer) clearTimeout(ptPushTimer);
+  ptUpdateSyncStatus("dirty");
+  ptPushTimer = setTimeout(ptDoPush, 1500);
+}
+
+// Monkey-patch localStorage.setItem so the React app's saveData() automatically
+// queues a remote push whenever it writes to PT_DATA_KEY. ptWriteLocalNoSync()
+// bypasses this for sync-internal writes.
+Storage.prototype.setItem = function(key, value) {
+  _ptOrigSetItem.call(this, key, value);
+  if (this === localStorage && key === PT_DATA_KEY) ptQueuePush();
+};
+
+// Initial pull from remote (on every page load if token is set).
+async function ptInitialSync() {
+  if (!ptHasToken()) return;
+  ptUpdateSyncStatus("loading");
+  try {
+    const r = await ptFetchRemote();
+    if (r && r.content != null) {
+      ptWriteLocalNoSync(PT_DATA_KEY, r.content);
+      ptWriteLocalNoSync(PT_SHA_KEY, r.sha);
+      ptUpdateSyncStatus("synced");
+    } else if (r && r.sha == null) {
+      // Remote file doesn't exist yet — push current local (or empty) to create it.
+      ptUpdateSyncStatus("dirty");
+      const local = localStorage.getItem(PT_DATA_KEY) || JSON.stringify({ projects: [], trash: [] });
+      ptWriteLocalNoSync(PT_DATA_KEY, local);
+      await ptDoPush();
+    }
+  } catch (e) {
+    console.error("initial sync failed", e);
+    ptUpdateSyncStatus("error", e.message || String(e));
+  }
+}
+
+// ─── Settings modal (token + sync controls) ───
+window.__ptOpenSettings = function() {
+  if (document.getElementById("pt-modal-bg")) return;
+  const bg = document.createElement("div");
+  bg.id = "pt-modal-bg";
+  bg.onclick = (e) => { if (e.target === bg) bg.remove(); };
+  bg.innerHTML =
+    '<div id="pt-modal-card-wrap"><div id="pt-modal">' +
+      '<button class="pt-close-x" onclick="document.getElementById(\'pt-modal-bg\').remove()" aria-label="关闭">×</button>' +
+      '<h2>云同步设置</h2>' +
+      '<p>把你的数据通过 GitHub API 自动同步到 <code>' + PT_REPO + '</code> 的 <code>' + PT_DATA_BRANCH + '</code> 分支，让多台设备看到同一份最新数据。</p>' +
+      '<h3>1. 创建一个 GitHub Personal Access Token</h3>' +
+      '<ol>' +
+        '<li>访问 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a></li>' +
+        '<li>Token name: <code>ProjectTracker sync</code></li>' +
+        '<li>Expiration: 自己选（建议至少 1 年）</li>' +
+        '<li>Repository access: <strong>Only select repositories</strong> → <code>ProjectTracker</code></li>' +
+        '<li>Repository permissions → <strong>Contents: Read and write</strong>（其它都不需要）</li>' +
+        '<li>Generate → 复制 token（<code>github_pat_…</code>）</li>' +
+      '</ol>' +
+      '<h3>2. 粘贴到这里</h3>' +
+      '<input type="password" id="pt-token-input" placeholder="github_pat_..." spellcheck="false" autocomplete="off" />' +
+      '<div class="pt-btn-row">' +
+        '<button class="primary" onclick="window.__ptSaveToken()">保存 token 并同步</button>' +
+        '<button onclick="window.__ptSyncNow()">立即同步</button>' +
+        '<button class="danger" onclick="window.__ptClearToken()">清除 token</button>' +
+      '</div>' +
+      '<div class="pt-status-row"><span id="pt-sync-status-line">' + ptSyncStatusText() + '</span></div>' +
+    '</div></div>';
+  document.body.appendChild(bg);
+  // Don't pre-fill the field; user can clear and re-enter if needed
+};
+
+window.__ptSaveToken = async function() {
+  const input = document.getElementById("pt-token-input");
+  const t = input && input.value.trim();
+  if (!t) { alert("请粘贴 token"); return; }
+  if (!t.startsWith("github_pat_") && !t.startsWith("ghp_")) {
+    if (!confirm("这看起来不像 GitHub PAT。仍然保存？")) return;
+  }
+  ptWriteLocalNoSync(PT_TOKEN_KEY, t);
+  ptUpdateSyncStatus("loading");
+  try {
+    const r = await ptFetchRemote();
+    if (r && r.content != null) {
+      ptWriteLocalNoSync(PT_DATA_KEY, r.content);
+      ptWriteLocalNoSync(PT_SHA_KEY, r.sha);
+      ptUpdateSyncStatus("synced");
+      alert("token 已保存，正在重新加载以显示云端数据…");
+      location.reload();
+    } else if (r && r.sha == null) {
+      // Remote file doesn't exist; push current local
+      const local = localStorage.getItem(PT_DATA_KEY) || JSON.stringify({ projects: [], trash: [] });
+      ptWriteLocalNoSync(PT_DATA_KEY, local);
+      await ptDoPush();
+      alert("token 已保存。云端没有数据，已用本地数据初始化。");
+      location.reload();
+    } else {
+      alert("token 已保存，但拉取失败。请检查权限。");
+    }
+  } catch (e) {
+    ptUpdateSyncStatus("error", e.message);
+    alert("token 验证失败：" + e.message + "\n\n请检查：\n• Token 是否有 ProjectTracker repo 的 Contents: Read & Write 权限\n• Token 是否过期");
+  }
+};
+
+window.__ptSyncNow = async function() {
+  if (!ptHasToken()) { alert("请先保存 token"); return; }
+  await ptDoPush();
+  // After push, also pull to make sure we're up to date
+  try {
+    const r = await ptFetchRemote();
+    if (r && r.content != null && r.sha !== localStorage.getItem(PT_SHA_KEY)) {
+      ptWriteLocalNoSync(PT_DATA_KEY, r.content);
+      ptWriteLocalNoSync(PT_SHA_KEY, r.sha);
+      location.reload();
+    }
+  } catch (e) { /* push already updated status */ }
+};
+
+window.__ptClearToken = function() {
+  if (!confirm("清除 token 后这台设备将不再同步。继续？")) return;
+  localStorage.removeItem(PT_TOKEN_KEY);
+  localStorage.removeItem(PT_SHA_KEY);
+  ptUpdateSyncStatus("idle");
+  alert("token 已清除");
 };
 
 function ptShowLogin() {
@@ -116,12 +400,18 @@ function ptAddAuthBar() {
   const bar = document.createElement("div");
   bar.id = "pt-auth-bar";
   bar.innerHTML =
+    '<div id="pt-sync-dot" title="' + ptSyncStatusText() + '"></div>' +
+    '<button onclick="window.__ptOpenSettings()" title="云同步设置" aria-label="云同步设置">⚙</button>' +
     '<button onclick="window.__ptChangePassword()" title="修改密码" aria-label="修改密码">🔑</button>' +
     '<button onclick="window.__ptLogout()" title="退出登录" aria-label="退出登录">⏻</button>';
   document.body.appendChild(bar);
+  ptUpdateSyncStatus(ptSyncState); // refresh dot class
 }
 
-function ptLoadApp() {
+async function ptLoadApp() {
+  // 1) Pull latest from remote first (if token configured) so React reads fresh data.
+  await ptInitialSync();
+  // 2) Inject React + babel CDN scripts.
   const cdn = [
     "https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js",
     "https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js",
@@ -133,6 +423,15 @@ function ptLoadApp() {
       // babel-standalone only auto-runs on DOMContentLoaded; trigger manually now.
       try { window.Babel && window.Babel.transformScriptTags && window.Babel.transformScriptTags(); } catch (e) { console.error(e); }
       setTimeout(ptAddAuthBar, 300);
+      // If no token configured, prompt user to set up sync (one-time, non-blocking)
+      if (!ptHasToken() && !sessionStorage.getItem("pt-sync-prompted")) {
+        sessionStorage.setItem("pt-sync-prompted", "1");
+        setTimeout(() => {
+          if (confirm("尚未配置云同步。\n\n现在打开设置配置 GitHub token？\n（点击取消可继续仅本地使用，之后可随时通过右上角 ⚙ 配置）")) {
+            window.__ptOpenSettings();
+          }
+        }, 600);
+      }
       return;
     }
     const s = document.createElement("script");
