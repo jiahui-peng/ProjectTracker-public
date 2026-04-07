@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>项目追踪</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="项目追踪">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📋</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'DM Sans', 'Noto Sans SC', sans-serif; background: #fff; -webkit-font-smoothing: antialiased; }
+  #root { min-height: 100vh; }
+  .drag-over { outline: 2px dashed #868e96 !important; outline-offset: -2px; }
+  .dragging { opacity: 0.4; }
+  .task-drag-over { background: #f0f0f0 !important; }
+
+  /* ─── Password Gate ─── */
+  .pt-login-gate { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%); padding: 20px; }
+  .pt-login-card { background: #fff; border-radius: 16px; box-shadow: 0 10px 40px rgba(0,0,0,0.08); padding: 40px 36px; width: 100%; max-width: 360px; text-align: center; }
+  .pt-login-icon { font-size: 48px; margin-bottom: 12px; }
+  .pt-login-card h1 { font-size: 22px; font-weight: 600; color: #1a1a1a; margin-bottom: 4px; }
+  .pt-login-card .pt-sub { font-size: 14px; color: #868e96; margin-bottom: 24px; }
+  .pt-login-card form { display: flex; flex-direction: column; gap: 12px; }
+  .pt-login-card input { padding: 12px 16px; font-size: 15px; border: 1.5px solid #dee2e6; border-radius: 10px; outline: none; font-family: inherit; transition: border-color .15s; }
+  .pt-login-card input:focus { border-color: #1a1a1a; }
+  .pt-login-card button[type="submit"] { padding: 12px; font-size: 15px; font-weight: 600; background: #1a1a1a; color: #fff; border: none; border-radius: 10px; cursor: pointer; font-family: inherit; transition: background .15s; }
+  .pt-login-card button[type="submit"]:hover { background: #333; }
+  .pt-login-err { color: #E03131; font-size: 13px; min-height: 18px; }
+
+  /* ─── Floating auth bar ─── */
+  #pt-auth-bar { position: fixed; top: 12px; right: 12px; display: flex; gap: 6px; z-index: 9999; }
+  #pt-auth-bar button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid #dee2e6; background: rgba(255,255,255,0.9); backdrop-filter: blur(8px); cursor: pointer; font-size: 14px; display: flex; align-items: center; justify-content: center; color: #495057; transition: all .15s; padding: 0; }
+  #pt-auth-bar button:hover { background: #1a1a1a; color: #fff; border-color: #1a1a1a; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// ─── Password Gate ───
+// Default hash = SHA-256("dudu2026"). Password is swappable: stored hash lives in
+// localStorage under PT_PWHASH_KEY, so user can change it from inside the app.
+// To rotate the *initial* default, replace PT_DEFAULT_HASH below with a new hash:
+//   echo -n "newpassword" | sha256sum
+const PT_AUTH_KEY = "project-tracker-auth";
+const PT_PWHASH_KEY = "project-tracker-pwhash";
+const PT_DEFAULT_HASH = "19e9f4d83e464a8c704905c8ee8705e8420950940706b614b1499ab4158f2183";
+
+async function ptSha256(text) {
+  const buf = new TextEncoder().encode(text);
+  const hash = await crypto.subtle.digest("SHA-256", buf);
+  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function ptGetHash() { return localStorage.getItem(PT_PWHASH_KEY) || PT_DEFAULT_HASH; }
+function ptSetHash(h) { localStorage.setItem(PT_PWHASH_KEY, h); }
+function ptIsAuthed() { return localStorage.getItem(PT_AUTH_KEY) === "1"; }
+function ptSetAuth(v) { v ? localStorage.setItem(PT_AUTH_KEY, "1") : localStorage.removeItem(PT_AUTH_KEY); }
+
+window.__ptLogout = function() {
+  if (confirm("确定退出登录？")) { ptSetAuth(false); location.reload(); }
+};
+window.__ptChangePassword = async function() {
+  const cur = prompt("请输入当前密码：");
+  if (cur === null) return;
+  const curHash = await ptSha256(cur);
+  if (curHash !== ptGetHash()) { alert("当前密码错误"); return; }
+  const np = prompt("请输入新密码（至少 4 个字符）：");
+  if (np === null) return;
+  if (!np || np.length < 4) { alert("密码太短"); return; }
+  const np2 = prompt("请再次输入新密码：");
+  if (np2 === null) return;
+  if (np !== np2) { alert("两次输入不一致"); return; }
+  ptSetHash(await ptSha256(np));
+  alert("密码已更新");
+};
+
+function ptShowLogin() {
+  document.getElementById("root").innerHTML =
+    '<div class="pt-login-gate"><div class="pt-login-card">' +
+      '<div class="pt-login-icon">📋</div>' +
+      '<h1>项目追踪</h1>' +
+      '<p class="pt-sub">请输入访问密码</p>' +
+      '<form id="pt-login-form" autocomplete="off">' +
+        '<input type="password" id="pt-login-pw" autofocus placeholder="密码" />' +
+        '<button type="submit">进入</button>' +
+        '<div class="pt-login-err" id="pt-login-err"></div>' +
+      '</form>' +
+    '</div></div>';
+  document.getElementById("pt-login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pw = document.getElementById("pt-login-pw").value;
+    const err = document.getElementById("pt-login-err");
+    const h = await ptSha256(pw);
+    if (h === ptGetHash()) {
+      ptSetAuth(true);
+      location.reload();
+    } else {
+      err.textContent = "密码错误";
+      document.getElementById("pt-login-pw").value = "";
+    }
+  });
+}
+
+function ptAddAuthBar() {
+  if (document.getElementById("pt-auth-bar")) return;
+  const bar = document.createElement("div");
+  bar.id = "pt-auth-bar";
+  bar.innerHTML =
+    '<button onclick="window.__ptChangePassword()" title="修改密码" aria-label="修改密码">🔑</button>' +
+    '<button onclick="window.__ptLogout()" title="退出登录" aria-label="退出登录">⏻</button>';
+  document.body.appendChild(bar);
+}
+
+function ptLoadApp() {
+  const cdn = [
+    "https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js",
+    "https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js",
+    "https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js",
+  ];
+  let i = 0;
+  function next() {
+    if (i >= cdn.length) {
+      // babel-standalone only auto-runs on DOMContentLoaded; trigger manually now.
+      try { window.Babel && window.Babel.transformScriptTags && window.Babel.transformScriptTags(); } catch (e) { console.error(e); }
+      setTimeout(ptAddAuthBar, 300);
+      return;
+    }
+    const s = document.createElement("script");
+    s.src = cdn[i];
+    s.crossOrigin = "anonymous";
+    s.onload = () => { i++; next(); };
+    s.onerror = () => { document.getElementById("root").innerHTML = '<div style="padding:40px;text-align:center;color:#E03131;">加载失败：' + cdn[i] + '</div>'; };
+    document.head.appendChild(s);
+  }
+  next();
+}
+
+if (ptIsAuthed()) ptLoadApp();
+else ptShowLogin();
+</script>
+<script type="text/babel">
+const { useState, useEffect, useMemo, useRef, useCallback } = React;
+
+const PRIORITIES = { high: "高", medium: "中", low: "低" };
+const PRIORITY_COLORS = { high: "#E03131", medium: "#F08C00", low: "#2B8A3E" };
+const DEFAULT_TAGS = ["设计", "开发", "文档", "测试", "调研", "沟通"];
+const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
+
+const uid = () => Math.random().toString(36).slice(2, 10);
+const isOverdue = (d) => d && new Date(d) < new Date(new Date().toDateString());
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const fmtTime = (ts) => { const d = new Date(ts); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; };
+const toDS = (d) => { const dt = typeof d === "string" ? new Date(d + "T00:00:00") : d; return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,"0")}-${String(dt.getDate()).padStart(2,"0")}`; };
+const diffDays = (a, b) => Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
+
+const PROJECT_HUES = [215, 340, 155, 28, 270, 180, 8, 130, 290, 50];
+const TASK_VARIANTS = [
+  { s: 70, l: 52 }, { s: 55, l: 62 }, { s: 75, l: 42 }, { s: 45, l: 72 },
+  { s: 65, l: 48 }, { s: 50, l: 58 }, { s: 80, l: 38 }, { s: 40, l: 78 },
+];
+const hsl = (h, s, l) => `hsl(${h}, ${s}%, ${l}%)`;
+const getAutoTaskColor = (projIdx, taskIdx) => { const h = PROJECT_HUES[projIdx % PROJECT_HUES.length]; const v = TASK_VARIANTS[taskIdx % TASK_VARIANTS.length]; return hsl(h, v.s, v.l); };
+const getProjectColor = (idx) => hsl(PROJECT_HUES[idx % PROJECT_HUES.length], 70, 52);
+const parseHSL = (str) => { if (!str) return null; const m = str.match(/hsl\((\d+),\s*(\d+)%,\s*(\d+)%\)/); return m ? { h: +m[1], s: +m[2], l: +m[3] } : null; };
+const textColorForHSL = (h, s, l) => l > 60 ? "#1a1a1a" : "#ffffff";
+
+const STORAGE_KEY = "project-tracker-data";
+function loadData() { try { const raw = localStorage.getItem(STORAGE_KEY); return raw ? JSON.parse(raw) : null; } catch { return null; } }
+function saveData(data) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) { console.error(e); } }
+
+const emptyProject = () => ({ id: uid(), name: "", tasks: [], createdAt: Date.now() });
+const emptyTask = () => ({ id: uid(), title: "", done: false, priority: "medium", startDate: "", dueDate: "", tags: [], subtasks: [], color: "" });
+const emptySubtask = () => ({ id: uid(), title: "", done: false });
+
+// ─── Default Settings ───
+const DEFAULT_SETTINGS = { showCompleted: true, completedToBottom: true, autoCollapseCompleted: false };
+
+// ─── Icons ───
+const Icon = ({ d, size = 16, stroke = "currentColor", fill = "none", ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill={fill} stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...props}>{typeof d === "string" ? <path d={d} /> : d}</svg>
+);
+const ChevronDown = (p) => <Icon d="M6 9l6 6 6-6" {...p} />;
+const ChevronRight = (p) => <Icon d="M9 18l6-6-6-6" {...p} />;
+const ChevronLeft = (p) => <Icon d="M15 18l-6-6 6-6" {...p} />;
+const Plus = (p) => <Icon d="M12 5v14M5 12h14" {...p} />;
+const Trash = (p) => <Icon d={<><path d="M3 6h18"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></>} {...p} />;
+const Check = (p) => <Icon d="M20 6L9 17l-5-5" {...p} />;
+const TagIcon = (p) => <Icon d={<><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><circle cx="7" cy="7" r="1" fill="currentColor"/></>} {...p} />;
+const ListIcon = (p) => <Icon d={<><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></>} {...p} />;
+const GridIcon = (p) => <Icon d={<><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></>} {...p} />;
+const RotateCcw = (p) => <Icon d={<><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/></>} {...p} />;
+const TrashBin = (p) => <Icon d={<><path d="M3 6h18"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"/><path d="M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></>} {...p} />;
+const XIcon = (p) => <Icon d="M18 6L6 18M6 6l12 12" {...p} />;
+const ArrowRight = (p) => <Icon d="M5 12h14M12 5l7 7-7 7" {...p} />;
+const GearIcon = (p) => <Icon d={<><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></>} {...p} />;
+const GripIcon = (p) => <Icon d={<><circle cx="9" cy="5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="5" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="19" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="19" r="1" fill="currentColor" stroke="none"/></>} {...p} />;
+const SunIcon = (p) => <Icon d={<><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></>} {...p} />;
+const CalendarIcon = (p) => <Icon d={<><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></>} {...p} />;
+const ClipboardIcon = (p) => <Icon d={<><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></>} {...p} />;
+
+function Checkbox({ checked, onChange, size = 18 }) {
+  return (<button onClick={(e) => { e.stopPropagation(); onChange(); }} style={{ width: size, height: size, minWidth: size, borderRadius: 4, border: checked ? "none" : "1.5px solid #bbb", background: checked ? "#343a40" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, transition: "all 0.15s" }}>{checked && <Check size={Math.round(size * 0.67)} stroke="#fff" strokeWidth="3" />}</button>);
+}
+
+function ProgressBar({ value, height = 4 }) {
+  return (<div style={{ width: "100%", height, background: "#eee", borderRadius: height / 2, overflow: "hidden" }}><div style={{ width: `${value}%`, height: "100%", background: value === 100 ? "#2B8A3E" : "#343a40", borderRadius: height / 2, transition: "width 0.4s cubic-bezier(.4,0,.2,1)" }} /></div>);
+}
+
+function TagPill({ label, removable, onRemove }) {
+  return (<span style={{ display: "inline-flex", alignItems: "center", gap: 3, padding: "1px 8px", borderRadius: 3, background: "#f1f3f5", color: "#495057", fontSize: 11, fontWeight: 500, letterSpacing: 0.2, lineHeight: "20px", whiteSpace: "nowrap" }}>{label}{removable && <button onClick={onRemove} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, marginLeft: 2, color: "#868e96", fontSize: 13, lineHeight: 1 }}>×</button>}</span>);
+}
+
+function TagSelector({ selected, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [custom, setCustom] = useState("");
+  const toggle = (t) => onChange(selected.includes(t) ? selected.filter((x) => x !== t) : [...selected, t]);
+  const addCustom = () => { if (custom.trim() && !selected.includes(custom.trim())) { onChange([...selected, custom.trim()]); setCustom(""); } };
+  return (
+    <div style={{ position: "relative" }}>
+      <button onClick={() => setOpen(!open)} style={{ background: "none", border: "1px dashed #ccc", borderRadius: 4, padding: "2px 8px", cursor: "pointer", fontSize: 11, color: "#868e96", display: "flex", alignItems: "center", gap: 3 }}><TagIcon size={11} /> 标签</button>
+      {open && (<div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", top: "100%", right: 0, marginTop: 4, zIndex: 100, background: "#fff", border: "1px solid #e9ecef", borderRadius: 6, padding: 8, boxShadow: "0 4px 12px rgba(0,0,0,0.08)", minWidth: 160 }}>
+        {DEFAULT_TAGS.map((t) => (<label key={t} style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 0", cursor: "pointer", fontSize: 12 }}><input type="checkbox" checked={selected.includes(t)} onChange={() => toggle(t)} style={{ accentColor: "#343a40" }} />{t}</label>))}
+        <div style={{ borderTop: "1px solid #eee", marginTop: 4, paddingTop: 4, display: "flex", gap: 4 }}><input value={custom} onChange={(e) => setCustom(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addCustom()} placeholder="自定义…" style={{ flex: 1, border: "1px solid #ddd", borderRadius: 3, padding: "2px 6px", fontSize: 11, outline: "none" }} /><button onClick={addCustom} style={{ background: "#343a40", color: "#fff", border: "none", borderRadius: 3, padding: "2px 8px", fontSize: 11, cursor: "pointer" }}>+</button></div>
+      </div>)}
+    </div>
+  );
+}
+
+function ColorPicker({ value, onChange, projectHue, onClose }) {
+  const parsed = parseHSL(value);
+  const [h, setH] = useState(parsed?.h ?? projectHue ?? 215);
+  const [s, setS] = useState(parsed?.s ?? 65);
+  const [l, setL] = useState(parsed?.l ?? 52);
+  const ref = useRef(null);
+  useEffect(() => { const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); }; document.addEventListener("mousedown", handler); return () => document.removeEventListener("mousedown", handler); }, [onClose]);
+  const apply = (nh, ns, nl) => { setH(nh); setS(ns); setL(nl); onChange(hsl(nh, ns, nl)); };
+  const current = hsl(h, s, l);
+  const currentText = textColorForHSL(h, s, l);
+  const ph = projectHue ?? 215;
+  const presets = [{ s: 75, l: 38 },{ s: 70, l: 45 },{ s: 70, l: 52 },{ s: 65, l: 58 },{ s: 55, l: 65 },{ s: 45, l: 72 },{ s: 40, l: 78 },{ s: 35, l: 85 }];
+  const paletteHues = [0,20,40,55,80,120,155,180,200,215,240,270,300,330];
+  const paletteLs = [35,45,55,65,75];
+  const Swatch = ({ color, size = 22, active, onClick: oc }) => (<button onClick={oc} style={{ width: size, height: size, borderRadius: 4, background: color, border: active ? "2px solid #343a40" : "1px solid rgba(0,0,0,0.08)", cursor: "pointer", padding: 0, transition: "transform 0.1s", flexShrink: 0 }} onMouseEnter={(e) => e.currentTarget.style.transform = "scale(1.15)"} onMouseLeave={(e) => e.currentTarget.style.transform = "scale(1)"} />);
+  const sliderId = useRef(`sl-${uid()}`).current;
+  const SliderRow = ({ label, min, max, val, setVal, gradient }) => (<div style={{ marginBottom: 8 }}><div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "#868e96", marginBottom: 3 }}><span>{label}</span><span>{val}</span></div><input type="range" min={min} max={max} value={val} className={sliderId} onChange={(e) => { const v = +e.target.value; setVal(v); onChange(hsl(label === "色相" ? v : h, label === "饱和度" ? v : s, label === "明度" ? v : l)); }} style={{ width: "100%", height: 8, borderRadius: 4, background: gradient, outline: "none", cursor: "pointer", margin: 0 }} /></div>);
+  const hueGrad = `linear-gradient(to right, ${Array.from({ length: 13 }, (_, i) => hsl(i * 30, 70, 50)).join(",")})`;
+  const satGrad = `linear-gradient(to right, ${hsl(h, 0, l)}, ${hsl(h, 100, l)})`;
+  const litGrad = `linear-gradient(to right, ${hsl(h, s, 10)}, ${hsl(h, s, 50)}, ${hsl(h, s, 90)})`;
+  return (
+    <div ref={ref} onClick={(e) => e.stopPropagation()} style={{ position: "absolute", top: "100%", left: 0, marginTop: 6, zIndex: 200, background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: 14, boxShadow: "0 8px 24px rgba(0,0,0,0.12)", width: 286 }}>
+      <style>{`.${sliderId} { -webkit-appearance: none; appearance: none; } .${sliderId}::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 2px solid #343a40; cursor: grab; box-shadow: 0 1px 3px rgba(0,0,0,0.2); margin-top: -4px; } .${sliderId}::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid #343a40; cursor: grab; box-shadow: 0 1px 3px rgba(0,0,0,0.2); } .${sliderId}::-webkit-slider-thumb:active { cursor: grabbing; } .${sliderId}::-moz-range-thumb:active { cursor: grabbing; }`}</style>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+        <div style={{ width: 36, height: 36, borderRadius: 6, background: current, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 600, color: currentText }}>Aa</div>
+        <div style={{ flex: 1 }}><div style={{ fontSize: 11, fontWeight: 600, color: "#343a40" }}>当前颜色</div><div style={{ fontSize: 10, color: "#adb5bd", fontFamily: "monospace" }}>H:{h} S:{s} L:{l}</div></div>
+        <button onClick={() => { onChange(""); onClose(); }} style={{ fontSize: 10, color: "#868e96", background: "none", border: "1px solid #eee", borderRadius: 3, padding: "2px 8px", cursor: "pointer", fontFamily: "inherit" }}>自动</button>
+      </div>
+      <div style={{ marginBottom: 10 }}><div style={{ fontSize: 10, color: "#adb5bd", marginBottom: 4 }}>项目色系</div><div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>{presets.map((p, i) => <Swatch key={i} color={hsl(ph, p.s, p.l)} active={h === ph && s === p.s && l === p.l} onClick={() => apply(ph, p.s, p.l)} />)}</div></div>
+      <div style={{ marginBottom: 10 }}><div style={{ fontSize: 10, color: "#adb5bd", marginBottom: 6 }}>自定义调色</div><SliderRow label="色相" min={0} max={360} val={h} setVal={setH} gradient={hueGrad} /><SliderRow label="饱和度" min={0} max={100} val={s} setVal={setS} gradient={satGrad} /><SliderRow label="明度" min={10} max={90} val={l} setVal={setL} gradient={litGrad} /></div>
+      <div><div style={{ fontSize: 10, color: "#adb5bd", marginBottom: 4 }}>全部颜色</div><div style={{ display: "flex", flexDirection: "column", gap: 2 }}>{paletteLs.map((pl) => (<div key={pl} style={{ display: "flex", gap: 2 }}>{paletteHues.map((ph2) => <Swatch key={ph2} color={hsl(ph2, 65, pl)} size={15} active={h === ph2 && l === pl && s === 65} onClick={() => apply(ph2, 65, pl)} />)}</div>))}<div style={{ display: "flex", gap: 2 }}>{[15,25,35,45,55,65,75,85,90,95].map((gl) => <Swatch key={gl} color={hsl(0, 0, gl)} size={15} active={s === 0 && l === gl} onClick={() => apply(0, 0, gl)} />)}</div></div></div>
+    </div>
+  );
+}
+
+function SubtaskRow({ subtask, onUpdate, onDelete }) {
+  return (<div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0 4px 28px" }}><Checkbox checked={subtask.done} onChange={() => onUpdate({ ...subtask, done: !subtask.done })} size={14} /><input value={subtask.title} onChange={(e) => onUpdate({ ...subtask, title: e.target.value })} placeholder="子任务…" style={{ flex: 1, border: "none", outline: "none", fontSize: 13, background: "transparent", textDecoration: subtask.done ? "line-through" : "none", color: subtask.done ? "#adb5bd" : "#212529", fontFamily: "inherit" }} /><button onClick={onDelete} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><Trash size={13} /></button></div>);
+}
+
+function resolveTaskColor(task, projIdx, taskIdxInProj) { return task.color || getAutoTaskColor(projIdx, taskIdxInProj); }
+
+// ─── Draggable Task Row ───
+function TaskRow({ task, onUpdate, onDelete, barColor, projHue, onDragStart, onDragOver, onDrop, onDragEnd, settings }) {
+  const [expanded, setExpanded] = useState(false);
+  const [colorOpen, setColorOpen] = useState(false);
+  const sp = task.subtasks.length > 0 ? Math.round((task.subtasks.filter((s) => s.done).length / task.subtasks.length) * 100) : null;
+  const overdue = !task.done && isOverdue(task.dueDate);
+  const hasRange = task.startDate && task.dueDate;
+
+  if (!settings.showCompleted && task.done) return null;
+
+  return (
+    <div
+      draggable
+      onDragStart={(e) => { e.stopPropagation(); onDragStart(e); }}
+      onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.add("task-drag-over"); onDragOver(e); }}
+      onDragLeave={(e) => e.currentTarget.classList.remove("task-drag-over")}
+      onDrop={(e) => { e.stopPropagation(); e.currentTarget.classList.remove("task-drag-over"); onDrop(e); }}
+      onDragEnd={onDragEnd}
+      style={{ borderBottom: "1px solid #f1f3f5", padding: "10px 0", opacity: task.done ? 0.55 : 1, transition: "opacity 0.2s, background 0.15s", cursor: "grab" }}
+    >
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+        <div style={{ paddingTop: 3, color: "#ced4da", cursor: "grab" }}><GripIcon size={14} /></div>
+        <div style={{ paddingTop: 1 }}><Checkbox checked={task.done} onChange={() => onUpdate({ ...task, done: !task.done })} /></div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ position: "relative" }}>
+              <button onClick={() => setColorOpen(!colorOpen)} style={{ width: 12, height: 12, minWidth: 12, borderRadius: 3, background: barColor, border: "1px solid rgba(0,0,0,0.1)", cursor: "pointer", padding: 0 }} />
+              {colorOpen && <ColorPicker value={task.color} onChange={(c) => onUpdate({ ...task, color: c })} projectHue={projHue} onClose={() => setColorOpen(false)} />}
+            </div>
+            <input value={task.title} onChange={(e) => onUpdate({ ...task, title: e.target.value })} placeholder="任务名称…" style={{ flex: 1, minWidth: 120, border: "none", outline: "none", fontSize: 14, background: "transparent", fontFamily: "inherit", textDecoration: task.done ? "line-through" : "none", color: task.done ? "#adb5bd" : "#212529" }} />
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+              <select value={task.priority} onChange={(e) => onUpdate({ ...task, priority: e.target.value })} style={{ border: "none", outline: "none", fontSize: 11, fontWeight: 600, color: PRIORITY_COLORS[task.priority], background: "transparent", cursor: "pointer", fontFamily: "inherit" }}>{Object.entries(PRIORITIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+              <TagSelector selected={task.tags} onChange={(tags) => onUpdate({ ...task, tags })} />
+              <button onClick={onDelete} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><Trash size={14} /></button>
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#868e96" }}><span style={{ color: "#adb5bd" }}>起始</span><input type="date" value={task.startDate || ""} onChange={(e) => onUpdate({ ...task, startDate: e.target.value })} style={{ border: "1px solid #eee", borderRadius: 3, outline: "none", fontSize: 11, padding: "1px 4px", color: "#495057", background: "transparent", fontFamily: "inherit" }} /></div>
+            <ArrowRight size={12} stroke="#ced4da" />
+            <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11 }}><span style={{ color: overdue ? "#E03131" : "#adb5bd" }}>截止</span><input type="date" value={task.dueDate || ""} onChange={(e) => onUpdate({ ...task, dueDate: e.target.value })} style={{ border: "1px solid #eee", borderRadius: 3, outline: "none", fontSize: 11, padding: "1px 4px", color: overdue ? "#E03131" : "#495057", background: "transparent", fontFamily: "inherit" }} /></div>
+            {hasRange && <span style={{ fontSize: 10, color: "#adb5bd" }}>{diffDays(task.startDate, task.dueDate) + 1} 天</span>}
+          </div>
+          {task.tags.length > 0 && <div style={{ display: "flex", gap: 4, marginTop: 4, flexWrap: "wrap" }}>{task.tags.map((t) => <TagPill key={t} label={t} removable onRemove={() => onUpdate({ ...task, tags: task.tags.filter((x) => x !== t) })} />)}</div>}
+          <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 8 }}>
+            <button onClick={() => setExpanded(!expanded)} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, display: "flex", alignItems: "center", gap: 3, fontSize: 11, color: "#868e96" }}>{expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />} 子任务 {task.subtasks.length > 0 && `(${task.subtasks.filter((s) => s.done).length}/${task.subtasks.length})`}</button>
+            {sp !== null && <div style={{ width: 60 }}><ProgressBar value={sp} height={3} /></div>}
+          </div>
+        </div>
+      </div>
+      {expanded && (<div style={{ marginTop: 4 }}>{task.subtasks.map((st) => <SubtaskRow key={st.id} subtask={st} onUpdate={(u) => onUpdate({ ...task, subtasks: task.subtasks.map((x) => x.id === u.id ? u : x) })} onDelete={() => onUpdate({ ...task, subtasks: task.subtasks.filter((x) => x.id !== st.id) })} />)}<button onClick={() => onUpdate({ ...task, subtasks: [...task.subtasks, emptySubtask()] })} style={{ background: "none", border: "none", cursor: "pointer", padding: "4px 0 4px 28px", display: "flex", alignItems: "center", gap: 4, fontSize: 12, color: "#adb5bd" }}><Plus size={12} /> 添加子任务</button></div>)}
+    </div>
+  );
+}
+
+// ─── Project Card with drag & collapse ───
+function ProjectCard({ project, onUpdate, onDelete, projIdx, onDragStart, onDragOver, onDrop, onDragEnd, settings }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [dragTaskIdx, setDragTaskIdx] = useState(null);
+
+  const total = project.tasks.length, done = project.tasks.filter((t) => t.done).length;
+  const progress = total > 0 ? Math.round((done / total) * 100) : 0;
+  const highPri = project.tasks.filter((t) => !t.done && t.priority === "high").length;
+  const overdueN = project.tasks.filter((t) => !t.done && isOverdue(t.dueDate)).length;
+  const color = getProjectColor(projIdx);
+  const projHue = PROJECT_HUES[projIdx % PROJECT_HUES.length];
+
+  // Sort tasks: completed to bottom if setting enabled
+  const sortedTasks = useMemo(() => {
+    if (!settings.completedToBottom) return project.tasks;
+    const active = project.tasks.filter(t => !t.done);
+    const completed = project.tasks.filter(t => t.done);
+    return [...active, ...completed];
+  }, [project.tasks, settings.completedToBottom]);
+
+  const deleteTask = (taskId) => { const task = project.tasks.find((t) => t.id === taskId); onUpdate({ ...project, tasks: project.tasks.filter((x) => x.id !== taskId) }, task ? { type: "task", item: task, projectId: project.id, projectName: project.name } : null); };
+
+  const handleTaskDragStart = (idx) => (e) => { setDragTaskIdx(idx); e.dataTransfer.effectAllowed = "move"; };
+  const handleTaskDragOver = (idx) => (e) => { e.preventDefault(); };
+  const handleTaskDrop = (idx) => (e) => {
+    e.preventDefault();
+    if (dragTaskIdx === null || dragTaskIdx === idx) return;
+    const newTasks = [...project.tasks];
+    const [moved] = newTasks.splice(dragTaskIdx, 1);
+    newTasks.splice(idx, 0, moved);
+    onUpdate({ ...project, tasks: newTasks });
+    setDragTaskIdx(null);
+  };
+  const handleTaskDragEnd = () => setDragTaskIdx(null);
+
+  // Collapsed summary
+  const nextDue = useMemo(() => {
+    const upcoming = project.tasks.filter(t => !t.done && t.dueDate).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    return upcoming[0];
+  }, [project.tasks]);
+
+  return (
+    <div
+      draggable
+      onDragStart={(e) => { if (e.target.getAttribute("data-task-drag")) return; onDragStart(e); }}
+      onDragOver={(e) => { e.preventDefault(); onDragOver(e); }}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
+      style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "20px 24px", marginBottom: 16, borderLeft: `3px solid ${color}`, transition: "outline 0.15s" }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: collapsed ? 0 : 16 }}>
+        <div style={{ color: "#ced4da", cursor: "grab", flexShrink: 0 }}><GripIcon size={16} /></div>
+        <button onClick={() => setCollapsed(!collapsed)} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, color: "#868e96", flexShrink: 0 }}>{collapsed ? <ChevronRight size={18} /> : <ChevronDown size={18} />}</button>
+        <input value={project.name} onChange={(e) => onUpdate({ ...project, name: e.target.value })} placeholder="项目名称…" style={{ flex: 1, border: "none", outline: "none", fontSize: 18, fontWeight: 600, color: "#212529", background: "transparent", fontFamily: "inherit" }} />
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
+          <span style={{ fontSize: 13, color: "#868e96", fontVariantNumeric: "tabular-nums" }}>{done}/{total}</span>
+          <span style={{ fontSize: 20, fontWeight: 700, color: progress === 100 ? "#2B8A3E" : "#343a40", fontVariantNumeric: "tabular-nums", minWidth: 48, textAlign: "right" }}>{progress}%</span>
+          <button onClick={onDelete} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><Trash size={16} /></button>
+        </div>
+      </div>
+      {collapsed && (
+        <div style={{ marginTop: 10, padding: "8px 12px", background: "#f8f9fa", borderRadius: 6, fontSize: 12, color: "#495057", display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
+          <div style={{ width: 80 }}><ProgressBar value={progress} height={4} /></div>
+          {highPri > 0 && <span style={{ color: PRIORITY_COLORS.high, fontWeight: 500 }}>{highPri} 高优</span>}
+          {overdueN > 0 && <span style={{ color: "#E03131", fontWeight: 500 }}>{overdueN} 过期</span>}
+          {nextDue && <span style={{ color: "#868e96" }}>下个截止: {nextDue.title || "未命名"} ({nextDue.dueDate})</span>}
+          {total === 0 && <span style={{ color: "#adb5bd" }}>暂无任务</span>}
+        </div>
+      )}
+      {!collapsed && (<>
+        <div style={{ marginBottom: 12 }}><ProgressBar value={progress} height={5} /></div>
+        {(highPri > 0 || overdueN > 0) && <div style={{ display: "flex", gap: 12, marginBottom: 12 }}>{highPri > 0 && <span style={{ fontSize: 11, color: PRIORITY_COLORS.high, fontWeight: 500 }}>{highPri} 个高优先级</span>}{overdueN > 0 && <span style={{ fontSize: 11, color: "#E03131", fontWeight: 500 }}>{overdueN} 个已过期</span>}</div>}
+        {sortedTasks.map((t, ti) => {
+          const origIdx = project.tasks.findIndex(x => x.id === t.id);
+          return <TaskRow key={t.id} task={t} barColor={resolveTaskColor(t, projIdx, ti)} projHue={projHue}
+            onUpdate={(u) => onUpdate({ ...project, tasks: project.tasks.map((x) => x.id === u.id ? u : x) })}
+            onDelete={() => deleteTask(t.id)}
+            onDragStart={handleTaskDragStart(origIdx)}
+            onDragOver={handleTaskDragOver(origIdx)}
+            onDrop={handleTaskDrop(origIdx)}
+            onDragEnd={handleTaskDragEnd}
+            settings={settings}
+          />;
+        })}
+        <button onClick={() => onUpdate({ ...project, tasks: [...project.tasks, emptyTask()] })} style={{ background: "none", border: "1px dashed #dee2e6", borderRadius: 6, padding: "8px 0", width: "100%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 13, color: "#adb5bd", marginTop: 8, fontFamily: "inherit" }} onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#868e96"; e.currentTarget.style.color = "#868e96"; }} onMouseLeave={(e) => { e.currentTarget.style.borderColor = "#dee2e6"; e.currentTarget.style.color = "#adb5bd"; }}><Plus size={14} /> 添加任务</button>
+      </>)}
+    </div>
+  );
+}
+
+// ─── Task Detail Modal ───
+function TaskDetailModal({ task, onClose, onToggle }) {
+  if (!task) return null;
+  const hasRange = task.startDate && task.dueDate && task.startDate !== task.dueDate;
+  const sp = task.subtasks.length > 0 ? Math.round((task.subtasks.filter((s) => s.done).length / task.subtasks.length) * 100) : null;
+  const fmtDate = (d) => { if (!d) return "—"; const dt = new Date(d + "T00:00:00"); return `${dt.getFullYear()}/${dt.getMonth()+1}/${dt.getDate()}`; };
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.3)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 300, padding: 20 }} onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 420, maxHeight: "80vh", overflow: "auto", boxShadow: "0 8px 32px rgba(0,0,0,0.15)" }}>
+        <div style={{ height: 6, background: task._barColor, borderRadius: "12px 12px 0 0" }} />
+        <div style={{ padding: "16px 20px" }}>
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+            <div style={{ flex: 1 }}><div style={{ fontSize: 11, color: "#868e96", fontWeight: 500, marginBottom: 4 }}>{task._pName}</div><div style={{ fontSize: 17, fontWeight: 600, color: task.done ? "#adb5bd" : "#212529", textDecoration: task.done ? "line-through" : "none" }}>{task.title || "未命名任务"}</div></div>
+            <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#868e96", padding: 2 }}><XIcon size={18} /></button>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+            <span style={{ fontSize: 11, fontWeight: 600, color: PRIORITY_COLORS[task.priority], background: `${PRIORITY_COLORS[task.priority]}15`, padding: "2px 8px", borderRadius: 3 }}>{PRIORITIES[task.priority]}优先级</span>
+            {task.done && <span style={{ fontSize: 11, fontWeight: 600, color: "#2B8A3E", background: "#2B8A3E15", padding: "2px 8px", borderRadius: 3 }}>已完成</span>}
+            {!task.done && isOverdue(task.dueDate) && <span style={{ fontSize: 11, fontWeight: 600, color: "#E03131", background: "#E0313115", padding: "2px 8px", borderRadius: 3 }}>已过期</span>}
+          </div>
+          <div style={{ marginTop: 12, padding: "10px 12px", background: "#f8f9fa", borderRadius: 6, fontSize: 12, color: "#495057" }}>
+            {hasRange ? (<div style={{ display: "flex", alignItems: "center", gap: 8 }}><span>{fmtDate(task.startDate)}</span><ArrowRight size={12} stroke="#adb5bd" /><span>{fmtDate(task.dueDate)}</span><span style={{ color: "#adb5bd", marginLeft: 4 }}>{diffDays(task.startDate, task.dueDate) + 1} 天</span></div>) : task.dueDate ? <div>截止: {fmtDate(task.dueDate)}</div> : <div style={{ color: "#adb5bd" }}>未设置日期</div>}
+          </div>
+          {task.tags.length > 0 && <div style={{ display: "flex", gap: 4, marginTop: 10, flexWrap: "wrap" }}>{task.tags.map((t) => <TagPill key={t} label={t} />)}</div>}
+          {task.subtasks.length > 0 && (<div style={{ marginTop: 14 }}><div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}><span style={{ fontSize: 12, fontWeight: 600, color: "#495057" }}>子任务</span>{sp !== null && <span style={{ fontSize: 11, color: "#868e96" }}>{sp}%</span>}</div>{sp !== null && <div style={{ marginBottom: 8 }}><ProgressBar value={sp} height={3} /></div>}{task.subtasks.map((st) => (<div key={st.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontSize: 13, color: st.done ? "#adb5bd" : "#212529" }}><div style={{ width: 6, height: 6, borderRadius: "50%", background: st.done ? "#2B8A3E" : "#dee2e6", flexShrink: 0 }} /><span style={{ textDecoration: st.done ? "line-through" : "none" }}>{st.title || "未命名"}</span></div>))}</div>)}
+          <button onClick={onToggle} style={{ marginTop: 16, width: "100%", padding: "8px 0", background: task.done ? "#f8f9fa" : "#343a40", color: task.done ? "#495057" : "#fff", border: task.done ? "1px solid #dee2e6" : "none", borderRadius: 6, fontSize: 13, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>{task.done ? "标记为未完成" : "标记为已完成"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Task List Views (Today / This Week / All) ───
+function TaskListView({ projects, projectIndexMap, onToggleTask, mode }) {
+  const [sortBy, setSortBy] = useState("dueDate");
+  const [detailTask, setDetailTask] = useState(null);
+  const today = toDS(new Date());
+
+  const allTasks = useMemo(() => {
+    const tasks = [];
+    projects.forEach((p) => {
+      const pIdx = projectIndexMap[p.id] ?? 0;
+      p.tasks.forEach((t, ti) => {
+        const bc = resolveTaskColor(t, pIdx, ti);
+        tasks.push({ ...t, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc });
+      });
+    });
+    return tasks;
+  }, [projects, projectIndexMap]);
+
+  const filtered = useMemo(() => {
+    if (mode === "all") return allTasks;
+    const now = new Date();
+    const todayStr = toDS(now);
+    if (mode === "today") {
+      return allTasks.filter(t => {
+        if (t.done) return false;
+        if (t.dueDate === todayStr) return true;
+        if (t.startDate && t.dueDate && t.startDate <= todayStr && t.dueDate >= todayStr) return true;
+        if (t.dueDate && t.dueDate < todayStr) return true; // overdue
+        return false;
+      });
+    }
+    if (mode === "week") {
+      const weekEnd = new Date(now);
+      weekEnd.setDate(weekEnd.getDate() + 6);
+      const weekEndStr = toDS(weekEnd);
+      return allTasks.filter(t => {
+        if (t.done) return false;
+        if (t.dueDate && t.dueDate >= todayStr && t.dueDate <= weekEndStr) return true;
+        if (t.startDate && t.dueDate && t.startDate <= weekEndStr && t.dueDate >= todayStr) return true;
+        if (t.dueDate && t.dueDate < todayStr) return true; // overdue
+        return false;
+      });
+    }
+    return allTasks;
+  }, [allTasks, mode]);
+
+  const sorted = useMemo(() => {
+    const arr = [...filtered];
+    const priorityOrder = { high: 0, medium: 1, low: 2 };
+    if (sortBy === "dueDate") arr.sort((a, b) => {
+      const ad = a.dueDate || "9999", bd = b.dueDate || "9999";
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      return ad.localeCompare(bd);
+    });
+    else if (sortBy === "priority") arr.sort((a, b) => {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      return (priorityOrder[a.priority] ?? 1) - (priorityOrder[b.priority] ?? 1);
+    });
+    else if (sortBy === "project") arr.sort((a, b) => {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      return (a._pName || "").localeCompare(b._pName || "");
+    });
+    else if (sortBy === "status") arr.sort((a, b) => {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      const ao = !a.done && isOverdue(a.dueDate) ? 0 : 1;
+      const bo = !b.done && isOverdue(b.dueDate) ? 0 : 1;
+      return ao - bo;
+    });
+    return arr;
+  }, [filtered, sortBy]);
+
+  const titles = { today: "今日任务", week: "本周任务", all: "所有任务" };
+  const fmtDate = (d) => { if (!d) return "—"; const dt = new Date(d + "T00:00:00"); return `${dt.getMonth()+1}/${dt.getDate()}`; };
+
+  return (
+    <div style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "20px 24px", marginBottom: 16 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+        <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>{titles[mode]} <span style={{ fontSize: 13, color: "#868e96", fontWeight: 400 }}>({sorted.length})</span></h2>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ fontSize: 11, color: "#adb5bd" }}>排序:</span>
+          <select value={sortBy} onChange={e => setSortBy(e.target.value)} style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "3px 8px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057", background: "#fff" }}>
+            <option value="dueDate">截止日期</option>
+            <option value="priority">优先级</option>
+            <option value="project">项目</option>
+            <option value="status">状态</option>
+          </select>
+        </div>
+      </div>
+      {sorted.length === 0 && <div style={{ textAlign: "center", padding: "32px 0", color: "#ced4da", fontSize: 13 }}>{mode === "today" ? "今天没有待办任务 🎉" : mode === "week" ? "本周没有待办任务" : "暂无任务"}</div>}
+      {sorted.map(t => (
+        <div key={t.id + t._pId} onClick={() => setDetailTask(t)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px", borderBottom: "1px solid #f8f9fa", cursor: "pointer", opacity: t.done ? 0.5 : 1, transition: "background 0.1s" }} onMouseEnter={e => e.currentTarget.style.background = "#fafafa"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+          <div style={{ width: 4, height: 32, borderRadius: 2, background: t._barColor, flexShrink: 0 }} />
+          <Checkbox checked={t.done} onChange={() => onToggleTask(t._pId, t.id)} size={16} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13, color: t.done ? "#adb5bd" : "#212529", textDecoration: t.done ? "line-through" : "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.title || "未命名任务"}</div>
+            <div style={{ fontSize: 10, color: "#adb5bd", marginTop: 2, display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <span>{t._pName || "未命名项目"}</span>
+              {t.dueDate && <span style={{ color: !t.done && isOverdue(t.dueDate) ? "#E03131" : "#adb5bd" }}>截止 {fmtDate(t.dueDate)}</span>}
+              {t.subtasks.length > 0 && <span>子任务 {t.subtasks.filter(s=>s.done).length}/{t.subtasks.length}</span>}
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+            {t.tags.slice(0, 2).map(tag => <TagPill key={tag} label={tag} />)}
+            <span style={{ fontSize: 10, fontWeight: 600, color: PRIORITY_COLORS[t.priority] }}>{PRIORITIES[t.priority]}</span>
+          </div>
+        </div>
+      ))}
+      {detailTask && <TaskDetailModal task={detailTask} onClose={() => setDetailTask(null)} onToggle={() => { onToggleTask(detailTask._pId, detailTask.id); setDetailTask(null); }} />}
+    </div>
+  );
+}
+
+// ─── Calendar View ───
+function CalendarView({ projects, onToggleTask, projectIndexMap }) {
+  const today = new Date();
+  const [viewMonth, setViewMonth] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
+  const [selectedDate, setSelectedDate] = useState(null);
+  const [detailTask, setDetailTask] = useState(null);
+  const year = viewMonth.getFullYear(), month = viewMonth.getMonth();
+  const monthNames = ["1月","2月","3月","4月","5月","6月","7月","8月","9月","10月","11月","12月"];
+  const startOffset = (new Date(year, month, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+  const weeks = useMemo(() => {
+    const w = []; let cur = [];
+    for (let i = 0; i < startOffset; i++) cur.push(null);
+    for (let d = 1; d <= daysInMonth; d++) { cur.push(toDS(new Date(year, month, d))); if (cur.length === 7) { w.push(cur); cur = []; } }
+    if (cur.length > 0) { while (cur.length < 7) cur.push(null); w.push(cur); }
+    return w;
+  }, [year, month, startOffset, daysInMonth]);
+
+  const calTasks = useMemo(() => {
+    const tasks = [];
+    projects.forEach((p) => {
+      const pIdx = projectIndexMap[p.id] ?? 0;
+      p.tasks.forEach((t, ti) => {
+        const s2 = t.startDate || t.dueDate, e2 = t.dueDate || t.startDate;
+        if (!s2 && !e2) return;
+        const start = s2 <= e2 ? s2 : e2, end = s2 <= e2 ? e2 : s2;
+        const bc = resolveTaskColor(t, pIdx, ti);
+        tasks.push({ ...t, _start: start, _end: end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _isRange: start !== end && t.startDate && t.dueDate });
+      });
+    });
+    tasks.sort((a, b) => { const la = diffDays(a._start, a._end), lb = diffDays(b._start, b._end); if (lb !== la) return lb - la; return a._start.localeCompare(b._start); });
+    return tasks;
+  }, [projects, projectIndexMap]);
+
+  const weekData = useMemo(() => {
+    const labelShown = new Set();
+    return weeks.map((weekDates) => {
+      const first = weekDates.find(Boolean), last = [...weekDates].reverse().find(Boolean);
+      if (!first || !last) return [];
+      const visible = calTasks.filter((t) => t._start <= last && t._end >= first).map((t) => {
+        const vs = t._start < first ? first : t._start, ve = t._end > last ? last : t._end;
+        const sc = weekDates.indexOf(vs), ec = weekDates.indexOf(ve);
+        const sl = !labelShown.has(t.id); if (sl) labelShown.add(t.id);
+        return { ...t, sc, ec, span: ec - sc + 1, contL: t._start < first, contR: t._end > last, showLabel: sl };
+      });
+      const lanes = [];
+      return visible.map((t) => { let lane = lanes.findIndex((e) => e < t.sc); if (lane === -1) { lane = lanes.length; lanes.push(-1); } lanes[lane] = t.ec; return { ...t, lane }; });
+    });
+  }, [weeks, calTasks]);
+
+  const selectedTasks = useMemo(() => { if (!selectedDate) return []; return calTasks.filter((t) => t._start <= selectedDate && t._end >= selectedDate); }, [selectedDate, calTasks]);
+
+  const barTextStyle = (done) => ({ fontSize: 10, fontWeight: 600, lineHeight: "18px", color: done ? "rgba(255,255,255,0.7)" : "#ffffff", textShadow: "0 1px 3px rgba(0,0,0,0.45), 0 0 1px rgba(0,0,0,0.2)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: done ? "line-through" : "none" });
+
+  return (
+    <div style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "16px 8px", marginBottom: 16 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12, padding: "0 8px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <button onClick={() => setViewMonth(new Date(year, month - 1, 1))} style={{ background: "none", border: "none", cursor: "pointer", padding: 4, color: "#868e96", display: "flex" }}><ChevronLeft size={18} /></button>
+          <span style={{ fontSize: 16, fontWeight: 600, minWidth: 100, textAlign: "center" }}>{year}年{monthNames[month]}</span>
+          <button onClick={() => setViewMonth(new Date(year, month + 1, 1))} style={{ background: "none", border: "none", cursor: "pointer", padding: 4, color: "#868e96", display: "flex" }}><ChevronRight size={18} /></button>
+        </div>
+        <button onClick={() => { setViewMonth(new Date(today.getFullYear(), today.getMonth(), 1)); setSelectedDate(toDS(today)); }} style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 4, padding: "3px 10px", fontSize: 12, color: "#495057", cursor: "pointer", fontFamily: "inherit" }}>今天</button>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>{WEEKDAYS.map((w) => <div key={w} style={{ textAlign: "center", fontSize: 11, color: "#adb5bd", fontWeight: 500, padding: "4px 0" }}>{w}</div>)}</div>
+      {weeks.map((weekDates, wi) => {
+        const tasks = weekData[wi] || [];
+        const maxLane = tasks.length > 0 ? Math.max(...tasks.map((t) => t.lane)) : -1;
+        const showLanes = Math.min(maxLane + 1, 4);
+        const extra = tasks.filter((t) => t.lane >= 4).length;
+        return (
+          <div key={wi} style={{ borderTop: "1px solid #f1f3f5" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
+              {weekDates.map((ds, di) => {
+                if (!ds) return <div key={`e-${wi}-${di}`} style={{ padding: "4px 0" }} />;
+                const day = new Date(ds + "T00:00:00").getDate();
+                const isToday = sameDay(new Date(ds + "T00:00:00"), today);
+                const isSel = selectedDate === ds;
+                return (<div key={ds} onClick={() => setSelectedDate(isSel ? null : ds)} style={{ textAlign: "center", padding: "4px 0 2px", cursor: "pointer", background: isSel ? "#f5f5f5" : "transparent", borderRadius: 4 }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 24, height: 24, borderRadius: "50%", background: isToday ? "#343a40" : "transparent", color: isToday ? "#fff" : isSel ? "#343a40" : "#495057", fontSize: 12, fontWeight: isToday ? 700 : 400 }}>{day}</span>
+                </div>);
+              })}
+            </div>
+            {Array.from({ length: showLanes }).map((_, lane) => {
+              const lt = tasks.filter((t) => t.lane === lane);
+              const cells = []; let col = 0;
+              while (col < 7) { const t = lt.find((t) => t.sc === col); if (t) { cells.push({ type: "bar", task: t }); col += t.span; } else { cells.push({ type: "empty" }); col++; } }
+              return (
+                <div key={lane} style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", padding: "1px 0" }}>
+                  {cells.map((cell, ci) => {
+                    if (cell.type === "empty") return <div key={ci} style={{ height: 20 }} />;
+                    const t = cell.task;
+                    const bg = t.done ? "#c8c8c8" : t._barColor;
+                    return (
+                      <div key={ci} style={{ gridColumn: `${t.sc + 1} / span ${t.span}`, height: 20, padding: "0 1px" }} onClick={(e) => { e.stopPropagation(); setDetailTask(t); }}>
+                        <div style={{ width: "100%", height: 18, background: bg, borderRadius: t.contL && t.contR ? 0 : t.contL ? "0 4px 4px 0" : t.contR ? "4px 0 0 4px" : 4, display: "flex", alignItems: "center", padding: "0 6px", cursor: "pointer", overflow: "hidden", opacity: t.done ? 0.5 : 1 }}>
+                          {t.showLabel && <span style={barTextStyle(t.done)}>{t.title || "未命名"}</span>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+            {extra > 0 && <div style={{ fontSize: 9, color: "#adb5bd", paddingLeft: 4, paddingBottom: 2 }}>+{extra} 更多</div>}
+          </div>
+        );
+      })}
+      {projects.length > 0 && (
+        <div style={{ display: "flex", gap: 16, flexWrap: "wrap", padding: "12px 8px 4px", borderTop: "1px solid #f1f3f5", marginTop: 4 }}>
+          {projects.map((p) => {
+            const pIdx = projectIndexMap[p.id] ?? 0;
+            const colors = p.tasks.slice(0, 5).map((t, ti) => resolveTaskColor(t, pIdx, ti));
+            return (<div key={p.id} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: "#495057" }}><div style={{ display: "flex", gap: 2 }}>{colors.length > 0 ? colors.map((c, i) => <div key={i} style={{ width: 6, height: 6, borderRadius: 1, background: c }} />) : <div style={{ width: 8, height: 8, borderRadius: 2, background: getProjectColor(pIdx) }} />}</div>{p.name || "未命名项目"}</div>);
+          })}
+        </div>
+      )}
+      {selectedDate && (
+        <div style={{ marginTop: 12, borderTop: "1px solid #f1f3f5", paddingTop: 12, padding: "12px 8px 0" }}>
+          <div style={{ fontSize: 14, fontWeight: 600, color: "#343a40", marginBottom: 10 }}>{new Date(selectedDate + "T00:00:00").getMonth() + 1}月{new Date(selectedDate + "T00:00:00").getDate()}日<span style={{ fontWeight: 400, color: "#adb5bd", marginLeft: 6, fontSize: 12 }}>{selectedTasks.length > 0 ? `${selectedTasks.length} 个任务` : "暂无任务"}</span></div>
+          {selectedTasks.map((t) => (
+            <div key={t.id} onClick={() => setDetailTask(t)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", marginBottom: 4, borderRadius: 6, cursor: "pointer", background: "#fafafa", opacity: t.done ? 0.5 : 1, transition: "background 0.1s" }} onMouseEnter={(e) => e.currentTarget.style.background = "#f1f3f5"} onMouseLeave={(e) => e.currentTarget.style.background = "#fafafa"}>
+              <div style={{ width: 4, height: 28, borderRadius: 2, background: t._barColor, flexShrink: 0 }} />
+              <Checkbox checked={t.done} onChange={() => onToggleTask(t._pId, t.id)} size={16} />
+              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, color: t.done ? "#adb5bd" : "#212529", textDecoration: t.done ? "line-through" : "none" }}>{t.title || "未命名任务"}</div><div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{t._pName}{t._isRange && ` · ${new Date(t._start+"T00:00:00").getMonth()+1}/${new Date(t._start+"T00:00:00").getDate()} → ${new Date(t._end+"T00:00:00").getMonth()+1}/${new Date(t._end+"T00:00:00").getDate()}`}</div></div>
+              <span style={{ fontSize: 10, fontWeight: 600, color: PRIORITY_COLORS[t.priority], flexShrink: 0 }}>{PRIORITIES[t.priority]}</span>
+            </div>
+          ))}
+          {selectedTasks.length === 0 && <div style={{ textAlign: "center", padding: "16px 0", color: "#ced4da", fontSize: 13 }}>这一天没有安排任务</div>}
+        </div>
+      )}
+      {detailTask && <TaskDetailModal task={detailTask} onClose={() => setDetailTask(null)} onToggle={() => { onToggleTask(detailTask._pId, detailTask.id); setDetailTask(null); }} />}
+    </div>
+  );
+}
+
+// ─── Recycle Bin ───
+function RecycleBin({ trash, onRestore, onPermDelete, onClear }) {
+  const [open, setOpen] = useState(false);
+  return (<>
+    <button onClick={() => setOpen(true)} style={{ position: "fixed", bottom: 24, right: 24, width: 44, height: 44, borderRadius: "50%", background: trash.length > 0 ? "#343a40" : "#e9ecef", color: trash.length > 0 ? "#fff" : "#adb5bd", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", zIndex: 50 }}><TrashBin size={18} />{trash.length > 0 && <span style={{ position: "absolute", top: -4, right: -4, background: "#E03131", color: "#fff", fontSize: 10, fontWeight: 700, width: 18, height: 18, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>{trash.length}</span>}</button>
+    {open && (<div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.3)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 200, padding: 20 }} onClick={() => setOpen(false)}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 480, maxHeight: "70vh", display: "flex", flexDirection: "column", boxShadow: "0 8px 32px rgba(0,0,0,0.15)" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: "1px solid #f1f3f5" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}><TrashBin size={18} stroke="#495057" /><span style={{ fontSize: 16, fontWeight: 600 }}>回收站</span><span style={{ fontSize: 12, color: "#adb5bd" }}>{trash.length} 项</span></div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>{trash.length > 0 && <button onClick={() => { if (confirm("确定永久删除所有？")) onClear(); }} style={{ background: "#E03131", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer", fontSize: 12, fontFamily: "inherit", padding: "4px 12px", fontWeight: 500 }}>清空回收站</button>}<button onClick={() => setOpen(false)} style={{ background: "none", border: "none", cursor: "pointer", padding: 2, color: "#868e96" }}><XIcon size={18} /></button></div>
+        </div>
+        <div style={{ flex: 1, overflow: "auto", padding: "8px 20px 16px" }}>
+          {trash.length === 0 ? (<div style={{ textAlign: "center", padding: "40px 0", color: "#ced4da" }}><TrashBin size={32} stroke="#dee2e6" /><p style={{ fontSize: 13, marginTop: 8 }}>回收站是空的</p></div>) : trash.map((item) => (
+            <div key={item._trashId} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderBottom: "1px solid #f8f9fa" }}>
+              <div style={{ width: 6, height: 6, borderRadius: "50%", flexShrink: 0, background: item.type === "project" ? "#343a40" : PRIORITY_COLORS[item.item.priority] || "#868e96" }} />
+              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.type === "project" ? (item.item.name || "未命名项目") : (item.item.title || "未命名任务")}</div><div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{item.type === "project" ? `项目 · ${item.item.tasks.length} 个任务` : `任务 · 来自「${item.projectName || ""}」`} · 删除于 {fmtTime(item.deletedAt)}</div></div>
+              <button onClick={() => onRestore(item._trashId)} style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 4, padding: "4px 10px", cursor: "pointer", display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#495057", fontFamily: "inherit" }}><RotateCcw size={12} /> 恢复</button>
+              <button onClick={() => { if (confirm("永久删除？")) onPermDelete(item._trashId); }} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><XIcon size={14} /></button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>)}
+  </>);
+}
+
+// ─── Settings Panel ───
+function SettingsPanel({ settings, onChange, onClose }) {
+  const Toggle = ({ label, desc, value, field }) => (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 0", borderBottom: "1px solid #f1f3f5" }}>
+      <div><div style={{ fontSize: 13, fontWeight: 500, color: "#212529" }}>{label}</div>{desc && <div style={{ fontSize: 11, color: "#adb5bd", marginTop: 2 }}>{desc}</div>}</div>
+      <button onClick={() => onChange({ ...settings, [field]: !value })} style={{ width: 40, height: 22, borderRadius: 11, background: value ? "#343a40" : "#dee2e6", border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s", padding: 0 }}>
+        <div style={{ width: 18, height: 18, borderRadius: "50%", background: "#fff", position: "absolute", top: 2, left: value ? 20 : 2, transition: "left 0.2s", boxShadow: "0 1px 3px rgba(0,0,0,0.15)" }} />
+      </button>
+    </div>
+  );
+
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.3)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 300, padding: 20 }} onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 400, boxShadow: "0 8px 32px rgba(0,0,0,0.15)", overflow: "hidden" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: "1px solid #f1f3f5" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}><GearIcon size={18} stroke="#495057" /><span style={{ fontSize: 16, fontWeight: 600 }}>设置</span></div>
+          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", padding: 2, color: "#868e96" }}><XIcon size={18} /></button>
+        </div>
+        <div style={{ padding: "4px 20px 20px" }}>
+          <Toggle label="显示已完成任务" desc="关闭后已完成的任务会被隐藏" value={settings.showCompleted} field="showCompleted" />
+          <Toggle label="已完成任务移到底部" desc="完成的任务自动排到列表末尾" value={settings.completedToBottom} field="completedToBottom" />
+          <Toggle label="自动折叠已完成项目" desc="所有任务完成后自动折叠项目" value={settings.autoCollapseCompleted} field="autoCollapseCompleted" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Main App ───
+function App() {
+  const [projects, setProjects] = useState([]);
+  const [trash, setTrash] = useState([]);
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState("all");
+  const [view, setView] = useState("list");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dragProjIdx, setDragProjIdx] = useState(null);
+
+  useEffect(() => { Promise.resolve(loadData()).then((data) => { if (data?.projects) setProjects(data.projects); if (data?.trash) setTrash(data.trash); if (data?.settings) setSettings({ ...DEFAULT_SETTINGS, ...data.settings }); setLoading(false); }); }, []);
+  useEffect(() => { if (!loading) saveData({ projects, trash, settings }); }, [projects, trash, settings, loading]);
+
+  const projectIndexMap = useMemo(() => { const m = {}; projects.forEach((p, i) => { m[p.id] = i; }); return m; }, [projects]);
+  const addToTrash = (type, item, projectId, projectName) => setTrash((prev) => [{ _trashId: uid(), type, item, projectId, projectName, deletedAt: Date.now() }, ...prev]);
+  const addProject = () => setProjects([...projects, emptyProject()]);
+  const updateProject = (updated, deletedTask) => { setProjects(projects.map((p) => (p.id === updated.id ? updated : p))); if (deletedTask) addToTrash(deletedTask.type, deletedTask.item, deletedTask.projectId, deletedTask.projectName); };
+  const deleteProject = (id) => { const p = projects.find((x) => x.id === id); if (!p) return; addToTrash("project", p); setProjects(projects.filter((x) => x.id !== id)); };
+  const toggleTaskDone = (projId, taskId) => setProjects((prev) => prev.map((p) => p.id !== projId ? p : { ...p, tasks: p.tasks.map((t) => t.id === taskId ? { ...t, done: !t.done } : t) }));
+  const restoreItem = (trashId) => {
+    const item = trash.find((t) => t._trashId === trashId); if (!item) return;
+    if (item.type === "project") setProjects((prev) => [...prev, item.item]);
+    else setProjects((prev) => { const proj = prev.find((p) => p.id === item.projectId); if (proj) return prev.map((p) => p.id === item.projectId ? { ...p, tasks: [...p.tasks, item.item] } : p); return [...prev, { id: item.projectId || uid(), name: item.projectName || "已恢复项目", tasks: [item.item], createdAt: Date.now() }]; });
+    setTrash((prev) => prev.filter((t) => t._trashId !== trashId));
+  };
+  const permDelete = (trashId) => setTrash((prev) => prev.filter((t) => t._trashId !== trashId));
+  const clearTrash = () => setTrash([]);
+  const allTasks = projects.flatMap((p) => p.tasks);
+  const totalDone = allTasks.filter((t) => t.done).length, totalAll = allTasks.length;
+  const filteredProjects = useMemo(() => { if (filter === "all") return projects; return projects.filter((p) => { const done = p.tasks.length > 0 && p.tasks.every((t) => t.done); return filter === "done" ? done : !done; }); }, [projects, filter]);
+
+  // Project drag handlers
+  const handleProjDragStart = (idx) => (e) => { setDragProjIdx(idx); e.dataTransfer.effectAllowed = "move"; };
+  const handleProjDragOver = (idx) => (e) => { e.preventDefault(); e.currentTarget.classList.add("drag-over"); };
+  const handleProjDragLeave = (e) => { e.currentTarget.classList.remove("drag-over"); };
+  const handleProjDrop = (idx) => (e) => {
+    e.preventDefault(); e.currentTarget.classList.remove("drag-over");
+    if (dragProjIdx === null || dragProjIdx === idx) return;
+    const newProjects = [...projects];
+    const [moved] = newProjects.splice(dragProjIdx, 1);
+    newProjects.splice(idx, 0, moved);
+    setProjects(newProjects);
+    setDragProjIdx(null);
+  };
+  const handleProjDragEnd = () => setDragProjIdx(null);
+
+  if (loading) return <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", fontFamily: "'DM Sans', 'Noto Sans SC', sans-serif", color: "#868e96" }}>加载中…</div>;
+
+  const viewTabs = [
+    ["list", <ListIcon size={14} />, "列表"],
+    ["today", <SunIcon size={14} />, "今日"],
+    ["week", <CalendarIcon size={14} />, "本周"],
+    ["alltasks", <ClipboardIcon size={14} />, "任务"],
+    ["calendar", <GridIcon size={14} />, "日历"],
+  ];
+
+  return (
+    <div style={{ fontFamily: "'DM Sans', 'Noto Sans SC', sans-serif", maxWidth: 760, margin: "0 auto", padding: "32px 20px 80px", minHeight: "100vh", color: "#212529" }}>
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 24 }}>
+        <div><h1 style={{ fontSize: 28, fontWeight: 700, margin: 0, letterSpacing: -0.5 }}>项目追踪</h1><p style={{ fontSize: 13, color: "#868e96", margin: "6px 0 0" }}>{projects.length} 个项目 · {totalDone}/{totalAll} 任务完成</p></div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <button onClick={() => setSettingsOpen(true)} style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 6, padding: "5px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center" }}><GearIcon size={16} /></button>
+          <div style={{ display: "flex", background: "#f1f3f5", borderRadius: 6, padding: 2 }}>
+            {viewTabs.map(([k, ic, label]) => (
+              <button key={k} onClick={() => setView(k)} style={{ background: view === k ? "#fff" : "transparent", border: "none", borderRadius: 4, padding: "5px 8px", cursor: "pointer", display: "flex", alignItems: "center", gap: 3, fontSize: 11, color: view === k ? "#343a40" : "#868e96", fontWeight: view === k ? 600 : 400, boxShadow: view === k ? "0 1px 3px rgba(0,0,0,0.08)" : "none", transition: "all 0.15s", fontFamily: "inherit" }}>{ic} {label}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {view === "list" ? (<>
+        <div style={{ display: "flex", gap: 4, marginBottom: 20 }}>{[["all", "全部"], ["active", "进行中"], ["done", "已完成"]].map(([k, l]) => (<button key={k} onClick={() => setFilter(k)} style={{ background: filter === k ? "#343a40" : "transparent", color: filter === k ? "#fff" : "#868e96", border: "none", borderRadius: 5, padding: "5px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", transition: "all 0.15s", fontFamily: "inherit" }}>{l}</button>))}</div>
+        {filteredProjects.map((p, i) => {
+          const realIdx = projects.indexOf(p);
+          return <ProjectCard key={p.id} project={p} projIdx={projectIndexMap[p.id] ?? i}
+            onUpdate={updateProject} onDelete={() => deleteProject(p.id)}
+            onDragStart={handleProjDragStart(realIdx)}
+            onDragOver={handleProjDragOver(realIdx)}
+            onDrop={handleProjDrop(realIdx)}
+            onDragEnd={handleProjDragEnd}
+            settings={settings}
+          />;
+        })}
+        {projects.length === 0 && <div style={{ textAlign: "center", padding: "60px 0", color: "#adb5bd" }}><div style={{ fontSize: 40, marginBottom: 12 }}>□</div><p style={{ fontSize: 14, margin: 0 }}>还没有项目</p><p style={{ fontSize: 12, marginTop: 4 }}>点击下方按钮开始</p></div>}
+        <button onClick={addProject} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", padding: "14px 0", background: "#343a40", color: "#fff", border: "none", borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: "pointer", transition: "background 0.15s", fontFamily: "inherit", marginTop: 8 }} onMouseEnter={(e) => (e.currentTarget.style.background = "#212529")} onMouseLeave={(e) => (e.currentTarget.style.background = "#343a40")}><Plus size={16} /> 新建项目</button>
+      </>) : view === "calendar" ? (
+        <CalendarView projects={projects} onToggleTask={toggleTaskDone} projectIndexMap={projectIndexMap} />
+      ) : (
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} mode={view === "today" ? "today" : view === "week" ? "week" : "all"} />
+      )}
+
+      <RecycleBin trash={trash} onRestore={restoreItem} onPermDelete={permDelete} onClear={clearTrash} />
+      {settingsOpen && <SettingsPanel settings={settings} onChange={setSettings} onClose={() => setSettingsOpen(false)} />}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
