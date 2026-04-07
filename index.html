@@ -828,7 +828,7 @@ const emptyTask = () => ({ id: uid(), title: "", done: false, priority: "medium"
 const emptySubtask = () => ({ id: uid(), title: "", done: false });
 
 // ─── Default Settings ───
-const DEFAULT_SETTINGS = { showCompleted: true, completedToBottom: true, autoCollapseCompleted: false };
+const DEFAULT_SETTINGS = { showCompleted: true, completedToBottom: true, autoCollapseCompleted: false, defaultView: "today" };
 
 // ─── Icons ───
 const Icon = ({ d, size = 16, stroke = "currentColor", fill = "none", ...props }) => (
@@ -1395,6 +1395,19 @@ function SettingsPanel({ settings, onChange, onClose }) {
           <Toggle label="显示已完成任务" desc="关闭后已完成的任务会被隐藏" value={settings.showCompleted} field="showCompleted" />
           <Toggle label="已完成任务移到底部" desc="完成的任务自动排到列表末尾" value={settings.completedToBottom} field="completedToBottom" />
           <Toggle label="自动折叠已完成项目" desc="所有任务完成后自动折叠项目" value={settings.autoCollapseCompleted} field="autoCollapseCompleted" />
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 0", borderTop: "1px solid #f1f3f5" }}>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 500, color: "#212529" }}>默认主页</div>
+              <div style={{ fontSize: 11, color: "#adb5bd", marginTop: 2 }}>下次打开 app 时显示的页面</div>
+            </div>
+            <select value={settings.defaultView} onChange={e => onChange({ ...settings, defaultView: e.target.value })} style={{ padding: "5px 10px", borderRadius: 6, border: "1px solid #dee2e6", fontSize: 12, background: "#fff", cursor: "pointer", fontFamily: "inherit", color: "#343a40" }}>
+              <option value="today">今日</option>
+              <option value="week">本周</option>
+              <option value="list">项目列表</option>
+              <option value="alltasks">任务</option>
+              <option value="calendar">日历</option>
+            </select>
+          </div>
         </div>
       </div>
     </div>
@@ -1408,11 +1421,11 @@ function App() {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("all");
-  const [view, setView] = useState("list");
+  const [view, setView] = useState(DEFAULT_SETTINGS.defaultView);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragProjIdx, setDragProjIdx] = useState(null);
 
-  useEffect(() => { Promise.resolve(loadData()).then((data) => { if (data?.projects) setProjects(data.projects); if (data?.trash) setTrash(data.trash); if (data?.settings) setSettings({ ...DEFAULT_SETTINGS, ...data.settings }); setLoading(false); }); }, []);
+  useEffect(() => { Promise.resolve(loadData()).then((data) => { if (data?.projects) setProjects(data.projects); if (data?.trash) setTrash(data.trash); const merged = { ...DEFAULT_SETTINGS, ...(data?.settings || {}) }; setSettings(merged); setView(merged.defaultView); setLoading(false); }); }, []);
   useEffect(() => { if (!loading) saveData({ projects, trash, settings }); }, [projects, trash, settings, loading]);
 
   const projectIndexMap = useMemo(() => { const m = {}; projects.forEach((p, i) => { m[p.id] = i; }); return m; }, [projects]);
