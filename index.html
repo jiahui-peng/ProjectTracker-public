@@ -63,6 +63,23 @@
   #pt-modal .pt-status-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #f8f9fa; border-radius: 8px; font-size: 13px; color: #495057; margin-top: 12px; }
   #pt-modal .pt-close-x { position: absolute; top: 12px; right: 12px; width: 28px; height: 28px; border: none; background: transparent; color: #868e96; font-size: 20px; cursor: pointer; padding: 0; }
   #pt-modal-card-wrap { position: relative; }
+  #pt-modal.pt-modal-wide { max-width: 720px; }
+
+  /* ─── Devices panel ─── */
+  .pt-device-card { border: 1px solid #e9ecef; border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; background: #fff; }
+  .pt-device-card.pt-self { border-color: #1a1a1a; background: #f8f9fa; }
+  .pt-device-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .pt-device-name { font-size: 15px; font-weight: 600; color: #1a1a1a; flex: 1; min-width: 120px; }
+  .pt-device-self-tag { display: inline-block; font-size: 10px; font-weight: 600; padding: 2px 6px; background: #1a1a1a; color: #fff; border-radius: 4px; margin-left: 6px; vertical-align: middle; letter-spacing: 0.5px; }
+  .pt-device-platform { font-size: 11px; color: #868e96; padding: 2px 8px; background: #f1f3f5; border-radius: 4px; font-family: ui-monospace, monospace; }
+  .pt-device-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px 14px; font-size: 12px; color: #495057; }
+  .pt-device-meta div { display: flex; align-items: center; gap: 4px; }
+  .pt-device-meta strong { color: #1a1a1a; font-weight: 600; }
+  .pt-device-meta .pt-stat-num { font-size: 16px; font-weight: 600; color: #1a1a1a; margin-right: 2px; }
+  .pt-device-actions { display: flex; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #f1f3f5; }
+  .pt-device-actions button { padding: 5px 10px !important; font-size: 11px !important; }
+  .pt-device-loading { text-align: center; padding: 30px; color: #868e96; font-size: 13px; }
+  .pt-device-empty { text-align: center; padding: 24px; color: #868e96; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -87,7 +104,13 @@ const PT_DEFAULT_HASH = "19e9f4d83e464a8c704905c8ee8705e8420950940706b614b1499ab
 const PT_REPO = "jiahui-peng/ProjectTracker";
 const PT_DATA_BRANCH = "db";
 const PT_DATA_FILE = "data.json";
+const PT_DEVICES_FILE = "devices.json";
 const PT_API_BASE = "https://api.github.com/repos/" + PT_REPO + "/contents/" + PT_DATA_FILE;
+const PT_DEVICES_API = "https://api.github.com/repos/" + PT_REPO + "/contents/" + PT_DEVICES_FILE;
+const PT_DEVICE_ID_KEY = "project-tracker-device-id";
+const PT_DEVICE_NAME_KEY = "project-tracker-device-name";
+const PT_LAST_HASH_KEY = "project-tracker-last-push-hash";
+const PT_LOG_WINDOW_DAYS = 7;
 
 // Bypass the monkey-patched setItem when sync needs to write to localStorage,
 // so a remote-pull doesn't immediately re-trigger a push.
@@ -186,8 +209,10 @@ async function ptFetchRemote() {
 async function ptPutRemote(jsonStr, sha) {
   const token = localStorage.getItem(PT_TOKEN_KEY);
   if (!token) return null;
+  const id = ptGetDeviceId();
+  const name = ptGetDeviceName();
   const body = {
-    message: "sync from " + (navigator.platform || "browser") + " @ " + new Date().toISOString(),
+    message: "sync [" + id + "] from \"" + name + "\" @ " + new Date().toISOString(),
     content: ptB64encode(jsonStr),
     branch: PT_DATA_BRANCH,
   };
@@ -204,6 +229,13 @@ async function ptDoPush() {
   if (!ptHasToken()) return;
   const data = localStorage.getItem(PT_DATA_KEY);
   if (data == null) return;
+  // No-op skip: if data hasn't actually changed since last successful push,
+  // don't create a new commit. The login event is recorded separately.
+  const hash = await ptSha256(data);
+  if (hash === localStorage.getItem(PT_LAST_HASH_KEY)) {
+    ptUpdateSyncStatus("synced");
+    return;
+  }
   ptUpdateSyncStatus("pushing");
   try {
     let sha = localStorage.getItem(PT_SHA_KEY) || null;
@@ -235,7 +267,10 @@ async function ptDoPush() {
     }
     const result = await resp.json();
     ptWriteLocalNoSync(PT_SHA_KEY, result.content.sha);
+    ptWriteLocalNoSync(PT_LAST_HASH_KEY, hash);
     ptUpdateSyncStatus("synced");
+    // Record edit event in devices.json (fire-and-forget)
+    ptRecordEvent("edit");
   } catch (e) {
     console.error("sync push failed", e);
     ptUpdateSyncStatus("error", e.message || String(e));
@@ -266,19 +301,320 @@ async function ptInitialSync() {
     if (r && r.content != null) {
       ptWriteLocalNoSync(PT_DATA_KEY, r.content);
       ptWriteLocalNoSync(PT_SHA_KEY, r.sha);
+      // Set baseline hash so React's first save (same content) is detected as no-op
+      ptWriteLocalNoSync(PT_LAST_HASH_KEY, await ptSha256(r.content));
       ptUpdateSyncStatus("synced");
     } else if (r && r.sha == null) {
       // Remote file doesn't exist yet — push current local (or empty) to create it.
       ptUpdateSyncStatus("dirty");
       const local = localStorage.getItem(PT_DATA_KEY) || JSON.stringify({ projects: [], trash: [] });
       ptWriteLocalNoSync(PT_DATA_KEY, local);
+      // Force first push by clearing any stale baseline hash
+      localStorage.removeItem(PT_LAST_HASH_KEY);
       await ptDoPush();
     }
+    // Record this page-load as a "login" event (fire-and-forget)
+    ptRecordEvent("login");
   } catch (e) {
     console.error("initial sync failed", e);
     ptUpdateSyncStatus("error", e.message || String(e));
   }
 }
+
+// ─── Device tracking ───
+function ptUuid() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+function ptGetDeviceId() {
+  let id = localStorage.getItem(PT_DEVICE_ID_KEY);
+  if (!id) { id = ptUuid().slice(0, 8); ptWriteLocalNoSync(PT_DEVICE_ID_KEY, id); }
+  return id;
+}
+function ptGetDeviceName() {
+  return localStorage.getItem(PT_DEVICE_NAME_KEY) || (navigator.platform || "Unknown");
+}
+function ptSetDeviceName(name) { ptWriteLocalNoSync(PT_DEVICE_NAME_KEY, name); }
+
+async function ptFetchIpInfo() {
+  try {
+    const r = await fetch("https://ipapi.co/json/", { cache: "no-store" });
+    if (!r.ok) return null;
+    const d = await r.json();
+    if (d.error) return null;
+    return { ip: d.ip || "", city: d.city || "", region: d.region || "", country: d.country_name || "", country_code: d.country_code || "" };
+  } catch (e) { console.error("ipapi fetch failed", e); return null; }
+}
+
+async function ptReadDevices() {
+  const token = localStorage.getItem(PT_TOKEN_KEY);
+  if (!token) return null;
+  const url = PT_DEVICES_API + "?ref=" + PT_DATA_BRANCH;
+  const resp = await fetch(url, {
+    headers: { Authorization: "token " + token, Accept: "application/vnd.github+json" },
+    cache: "no-store",
+  });
+  if (resp.status === 404) return { devices: [], sha: null };
+  if (!resp.ok) throw new Error("HTTP " + resp.status);
+  const data = await resp.json();
+  let parsed;
+  try { parsed = JSON.parse(ptB64decode(data.content.replace(/\n/g, ""))); }
+  catch { parsed = { devices: [] }; }
+  if (!parsed.devices) parsed.devices = [];
+  parsed.sha = data.sha;
+  return parsed;
+}
+
+async function ptWriteDevices(devices, sha) {
+  const token = localStorage.getItem(PT_TOKEN_KEY);
+  if (!token) return null;
+  const body = {
+    message: "devices update [" + ptGetDeviceId() + "] @ " + new Date().toISOString(),
+    content: ptB64encode(JSON.stringify({ devices }, null, 2)),
+    branch: PT_DATA_BRANCH,
+  };
+  if (sha) body.sha = sha;
+  const resp = await fetch(PT_DEVICES_API, {
+    method: "PUT",
+    headers: { Authorization: "token " + token, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return resp;
+}
+
+function ptPruneTimestamps(arr) {
+  const cutoff = Math.floor(Date.now() / 1000) - PT_LOG_WINDOW_DAYS * 86400;
+  return (arr || []).filter((t) => t >= cutoff);
+}
+
+// Merge two arrays of timestamps and dedupe
+function ptMergeTs(a, b) {
+  const set = new Set([...(a || []), ...(b || [])]);
+  return ptPruneTimestamps([...set]).sort((x, y) => x - y);
+}
+
+async function ptRecordEvent(eventType /* "login" | "edit" */) {
+  if (!ptHasToken()) return;
+  try {
+    let devicesData = await ptReadDevices();
+    if (!devicesData) return;
+    let devices = devicesData.devices || [];
+    const id = ptGetDeviceId();
+    const now = Math.floor(Date.now() / 1000);
+    let dev = devices.find((d) => d.id === id);
+    let isNew = false;
+    if (!dev) {
+      isNew = true;
+      dev = {
+        id,
+        name: ptGetDeviceName(),
+        platform: navigator.platform || "",
+        userAgent: (navigator.userAgent || "").slice(0, 200),
+        firstSeen: now,
+        logins: [],
+        edits: [],
+      };
+      devices.push(dev);
+    }
+    // Always sync local name into the registry
+    dev.name = ptGetDeviceName();
+    if (eventType === "login") {
+      dev.logins = ptPruneTimestamps(dev.logins);
+      dev.logins.push(now);
+      dev.lastLogin = now;
+    } else if (eventType === "edit") {
+      dev.edits = ptPruneTimestamps(dev.edits);
+      dev.edits.push(now);
+      dev.lastEdit = now;
+    }
+    // Refresh IP if missing or > 1 hour old
+    const stale = !dev.ipUpdatedAt || (now - dev.ipUpdatedAt) > 3600;
+    if (isNew || stale) {
+      const info = await ptFetchIpInfo();
+      if (info) {
+        dev.ip = info.ip;
+        dev.city = info.city;
+        dev.region = info.region;
+        dev.country = info.country;
+        dev.country_code = info.country_code;
+        dev.ipUpdatedAt = now;
+      }
+    }
+    // Write back, retry once on conflict with merge
+    let resp = await ptWriteDevices(devices, devicesData.sha);
+    if (resp && (resp.status === 409 || resp.status === 422)) {
+      const latest = await ptReadDevices();
+      if (latest) {
+        const latestDevs = latest.devices || [];
+        const lDev = latestDevs.find((d) => d.id === id);
+        if (!lDev) {
+          latestDevs.push(dev);
+        } else {
+          lDev.logins = ptMergeTs(lDev.logins, dev.logins);
+          lDev.edits = ptMergeTs(lDev.edits, dev.edits);
+          lDev.lastLogin = Math.max(lDev.lastLogin || 0, dev.lastLogin || 0);
+          lDev.lastEdit = Math.max(lDev.lastEdit || 0, dev.lastEdit || 0);
+          lDev.name = dev.name;
+          if (dev.ip) {
+            lDev.ip = dev.ip;
+            lDev.city = dev.city;
+            lDev.region = dev.region;
+            lDev.country = dev.country;
+            lDev.country_code = dev.country_code;
+            lDev.ipUpdatedAt = dev.ipUpdatedAt;
+          }
+        }
+        await ptWriteDevices(latestDevs, latest.sha);
+      }
+    }
+  } catch (e) {
+    console.error("ptRecordEvent failed", e);
+  }
+}
+
+function ptPromptForDeviceName() {
+  if (localStorage.getItem(PT_DEVICE_NAME_KEY)) return false;
+  const def = navigator.platform || "我的设备";
+  const name = prompt("欢迎！请给这台设备起个名字（例如：我的 Mac、办公室 Win、手机）", def);
+  if (name && name.trim()) ptSetDeviceName(name.trim());
+  else ptSetDeviceName(def);
+  return true;
+}
+
+// ─── Devices panel ───
+function ptFmtRel(unixSec) {
+  if (!unixSec) return "—";
+  const diff = Math.floor(Date.now() / 1000) - unixSec;
+  if (diff < 60) return "刚刚";
+  if (diff < 3600) return Math.floor(diff / 60) + " 分钟前";
+  if (diff < 86400) return Math.floor(diff / 3600) + " 小时前";
+  if (diff < 2592000) return Math.floor(diff / 86400) + " 天前";
+  return new Date(unixSec * 1000).toLocaleDateString("zh-CN");
+}
+
+function ptEscape(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function ptRenderDevicesList(devices) {
+  if (!devices || !devices.length) {
+    return '<div class="pt-device-empty">还没有设备记录。这台设备会在下次打开时自动登记。</div>';
+  }
+  const myId = ptGetDeviceId();
+  // Sort: self first, then by lastLogin desc
+  devices.sort((a, b) => {
+    if (a.id === myId) return -1;
+    if (b.id === myId) return 1;
+    return (b.lastLogin || 0) - (a.lastLogin || 0);
+  });
+  return devices.map((d) => {
+    const isSelf = d.id === myId;
+    const loc = [d.city, d.region, d.country].filter(Boolean).join(", ") || "未知位置";
+    const ip = d.ip || "—";
+    const flag = d.country_code ? d.country_code.toUpperCase() : "";
+    const logins7 = ptPruneTimestamps(d.logins).length;
+    const edits7 = ptPruneTimestamps(d.edits).length;
+    return (
+      '<div class="pt-device-card' + (isSelf ? " pt-self" : "") + '">' +
+        '<div class="pt-device-head">' +
+          '<div class="pt-device-name">' + ptEscape(d.name || "(未命名)") + (isSelf ? '<span class="pt-device-self-tag">本设备</span>' : "") + '</div>' +
+          '<div class="pt-device-platform">' + ptEscape(d.platform || "?") + '</div>' +
+        '</div>' +
+        '<div class="pt-device-meta">' +
+          '<div>📍 <span><strong>' + ptEscape(loc) + '</strong>' + (flag ? " " + flag : "") + '</span></div>' +
+          '<div>🌐 <code style="font-size:11px;">' + ptEscape(ip) + '</code></div>' +
+          '<div>👋 首次：<strong>' + ptFmtRel(d.firstSeen) + '</strong></div>' +
+          '<div>🕐 最近登录：<strong>' + ptFmtRel(d.lastLogin) + '</strong></div>' +
+          '<div><span class="pt-stat-num">' + logins7 + '</span> 次登录 (7天)</div>' +
+          '<div><span class="pt-stat-num">' + edits7 + '</span> 次编辑 (7天)</div>' +
+        '</div>' +
+        '<div class="pt-device-actions">' +
+          '<button onclick="window.__ptRenameDevice(\'' + d.id + '\')">重命名</button>' +
+          (isSelf ? "" : '<button class="danger" onclick="window.__ptForgetDevice(\'' + d.id + '\')">从列表中移除</button>') +
+        '</div>' +
+      '</div>'
+    );
+  }).join("");
+}
+
+window.__ptOpenDevices = async function() {
+  if (document.getElementById("pt-modal-bg")) document.getElementById("pt-modal-bg").remove();
+  if (!ptHasToken()) {
+    alert("请先在设置 ⚙ 里配置 token");
+    return;
+  }
+  const bg = document.createElement("div");
+  bg.id = "pt-modal-bg";
+  bg.onclick = (e) => { if (e.target === bg) bg.remove(); };
+  bg.innerHTML =
+    '<div id="pt-modal-card-wrap"><div id="pt-modal" class="pt-modal-wide">' +
+      '<button class="pt-close-x" onclick="document.getElementById(\'pt-modal-bg\').remove()" aria-label="关闭">×</button>' +
+      '<h2>设备列表</h2>' +
+      '<p>所有用同一个 token 同步过数据的设备。<strong>登录</strong> = 打开网页（含没改任何东西的查看）；<strong>编辑</strong> = 实际修改了数据。</p>' +
+      '<div id="pt-devices-list"><div class="pt-device-loading">正在加载…</div></div>' +
+      '<div class="pt-btn-row">' +
+        '<button onclick="window.__ptOpenDevices()">刷新列表</button>' +
+        '<button onclick="window.__ptRefreshMyIp()">更新本设备位置</button>' +
+      '</div>' +
+      '<p style="font-size:11px;color:#868e96;margin-top:14px;">注意：「移除」只是从列表里删掉这一行，并不能真的把设备踢下线。如果想真正禁止某台设备访问，请到 GitHub Settings 里 revoke 当前 token 并生成新的，然后在保留的设备上重新粘贴新 token。</p>' +
+    '</div></div>';
+  document.body.appendChild(bg);
+  try {
+    const data = await ptReadDevices();
+    document.getElementById("pt-devices-list").innerHTML = ptRenderDevicesList(data.devices || []);
+  } catch (e) {
+    document.getElementById("pt-devices-list").innerHTML = '<div class="pt-device-empty" style="color:#E03131;">加载失败：' + ptEscape(e.message || String(e)) + '</div>';
+  }
+};
+
+window.__ptRenameDevice = async function(id) {
+  const newName = prompt("新的设备名：");
+  if (!newName || !newName.trim()) return;
+  if (id === ptGetDeviceId()) {
+    ptSetDeviceName(newName.trim());
+  }
+  try {
+    const data = await ptReadDevices();
+    const dev = (data.devices || []).find((d) => d.id === id);
+    if (!dev) { alert("未找到该设备"); return; }
+    dev.name = newName.trim();
+    const resp = await ptWriteDevices(data.devices, data.sha);
+    if (!resp.ok) { alert("重命名失败：HTTP " + resp.status); return; }
+    window.__ptOpenDevices();
+  } catch (e) { alert("重命名失败：" + e.message); }
+};
+
+window.__ptForgetDevice = async function(id) {
+  if (id === ptGetDeviceId()) { alert("不能移除本设备"); return; }
+  if (!confirm("从列表中移除该设备？\n\n注意：这只是移除记录，不会阻止它继续同步。要真正踢下线请 revoke token。")) return;
+  try {
+    const data = await ptReadDevices();
+    const filtered = (data.devices || []).filter((d) => d.id !== id);
+    const resp = await ptWriteDevices(filtered, data.sha);
+    if (!resp.ok) { alert("移除失败：HTTP " + resp.status); return; }
+    window.__ptOpenDevices();
+  } catch (e) { alert("移除失败：" + e.message); }
+};
+
+window.__ptRefreshMyIp = async function() {
+  try {
+    const data = await ptReadDevices();
+    const id = ptGetDeviceId();
+    const dev = (data.devices || []).find((d) => d.id === id);
+    if (!dev) { alert("本设备还没在列表里"); return; }
+    const info = await ptFetchIpInfo();
+    if (!info) { alert("获取 IP/位置失败"); return; }
+    dev.ip = info.ip; dev.city = info.city; dev.region = info.region;
+    dev.country = info.country; dev.country_code = info.country_code;
+    dev.ipUpdatedAt = Math.floor(Date.now() / 1000);
+    const resp = await ptWriteDevices(data.devices, data.sha);
+    if (!resp.ok) { alert("更新失败：HTTP " + resp.status); return; }
+    window.__ptOpenDevices();
+  } catch (e) { alert("更新失败：" + e.message); }
+};
 
 // ─── Settings modal (token + sync controls) ───
 window.__ptOpenSettings = function() {
@@ -401,6 +737,7 @@ function ptAddAuthBar() {
   bar.id = "pt-auth-bar";
   bar.innerHTML =
     '<div id="pt-sync-dot" title="' + ptSyncStatusText() + '"></div>' +
+    '<button onclick="window.__ptOpenDevices()" title="设备列表" aria-label="设备列表">🖥</button>' +
     '<button onclick="window.__ptOpenSettings()" title="云同步设置" aria-label="云同步设置">⚙</button>' +
     '<button onclick="window.__ptChangePassword()" title="修改密码" aria-label="修改密码">🔑</button>' +
     '<button onclick="window.__ptLogout()" title="退出登录" aria-label="退出登录">⏻</button>';
@@ -431,6 +768,15 @@ async function ptLoadApp() {
             window.__ptOpenSettings();
           }
         }, 600);
+      }
+      // If token is set but no device name yet, prompt for one (non-blocking)
+      if (ptHasToken() && !localStorage.getItem(PT_DEVICE_NAME_KEY)) {
+        setTimeout(() => {
+          if (ptPromptForDeviceName()) {
+            // Re-record this login with the new name so the registry updates
+            ptRecordEvent("login");
+          }
+        }, 800);
       }
       return;
     }
