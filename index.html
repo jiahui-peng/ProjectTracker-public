@@ -109,6 +109,9 @@ const PT_DATA_FILE = "data.json";
 const PT_DEVICES_FILE = "devices.json";
 const PT_API_BASE = "https://api.github.com/repos/" + PT_REPO + "/contents/" + PT_DATA_FILE;
 const PT_DEVICES_API = "https://api.github.com/repos/" + PT_REPO + "/contents/" + PT_DEVICES_FILE;
+const PT_GEMINI_KEY = "project-tracker-gemini-key";
+const PT_GEMINI_IMG_KEY = "project-tracker-gemini-img";
+const PT_GEMINI_HASH_KEY = "project-tracker-gemini-hash";
 const PT_DEVICE_ID_KEY = "project-tracker-device-id";
 const PT_DEVICE_NAME_KEY = "project-tracker-device-name";
 const PT_LAST_HASH_KEY = "project-tracker-last-push-hash";
@@ -1472,17 +1475,139 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
   );
 }
 
-// ─── Stats View ───
+// ─── Project Overview (card per project, vertical task list) ───
+function ProjectOverview({ projects, projectIndexMap, onToggleTask, showDoneTask }) {
+  const [detailTask, setDetailTask] = useState(null);
+  return (<>
+    {projects.map((p, i) => {
+      const pIdx = projectIndexMap[p.id] ?? i;
+      const pHue = projectHueOf(p, pIdx);
+      const pColor = getProjectColor(pHue);
+      const total = p.tasks.length, done = p.tasks.filter(t => t.done).length;
+      const rate = total > 0 ? Math.round((done / total) * 100) : 0;
+      const sortedTasks = [...p.tasks].sort((a, b) => {
+        if (a.done !== b.done) return a.done ? -1 : 1;
+        return (a.dueDate || "9999").localeCompare(b.dueDate || "9999");
+      }).filter(t => showDoneTask || !t.done);
+      return (
+        <div key={p.id} style={{ marginBottom: 16, padding: "16px 18px", background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, borderLeft: `3px solid ${pColor}` }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+            <div style={{ fontSize: 14, fontWeight: 600, color: "#212529" }}>{p.name || "未命名项目"}</div>
+            <div style={{ fontSize: 12, color: "#868e96" }}>{done}/{total} <span style={{ fontWeight: 600, color: rate === 100 ? "#2B8A3E" : "#343a40" }}>{rate}%</span></div>
+          </div>
+          <div style={{ marginBottom: 12 }}><ProgressBar value={rate} height={4} /></div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {sortedTasks.map((t) => {
+              const color = resolveTaskColor(t, pHue, p.tasks.indexOf(t));
+              const overdue = !t.done && isOverdue(t.dueDate);
+              return (
+                <div key={t.id} style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }} onClick={() => setDetailTask({ ...t, _pName: p.name, _pId: p.id, _barColor: color })}>
+                  <div style={{ width: 18, height: 18, minWidth: 18, borderRadius: 4, background: t.done ? color : "transparent", border: t.done ? "none" : `2px dashed ${color}`, opacity: t.done ? 1 : 0.6, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    {t.done && <Check size={10} stroke="#fff" strokeWidth="3" />}
+                  </div>
+                  <Checkbox checked={t.done} onChange={() => onToggleTask(p.id, t.id)} size={14} />
+                  <span style={{ fontSize: 12, color: t.done ? "#adb5bd" : overdue ? "#E03131" : "#495057", textDecoration: t.done ? "line-through" : "none", fontWeight: 500, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.title || "未命名"}</span>
+                  {t.dueDate && <span style={{ fontSize: 10, color: overdue ? "#E03131" : "#ced4da", flexShrink: 0 }}>{new Date(t.dueDate + "T00:00:00").getMonth()+1}/{new Date(t.dueDate + "T00:00:00").getDate()}</span>}
+                </div>
+              );
+            })}
+            {sortedTasks.length === 0 && <span style={{ fontSize: 12, color: "#ced4da" }}>{total === 0 ? "暂无任务" : "无未完成任务"}</span>}
+          </div>
+        </div>
+      );
+    })}
+    {detailTask && <TaskDetailModal task={detailTask} onClose={() => setDetailTask(null)} onToggle={() => { onToggleTask(detailTask._pId, detailTask.id); setDetailTask(null); }} />}
+  </>);
+}
+
+// ─── Stats View (AI-generated art via Gemini) ───
 function StatsView({ projects, projectIndexMap }) {
+  const [generating, setGenerating] = useState(false);
+  const [error, setError] = useState("");
+  const [cachedImg, setCachedImg] = useState(() => localStorage.getItem(PT_GEMINI_IMG_KEY) || "");
+  const [cachedHash, setCachedHash] = useState(() => localStorage.getItem(PT_GEMINI_HASH_KEY) || "");
+
   const stats = useMemo(() => {
     let total = 0, done = 0, overdue = 0;
     projects.forEach(p => p.tasks.forEach(t => { total++; if (t.done) done++; else if (isOverdue(t.dueDate)) overdue++; }));
     return { total, done, overdue, rate: total > 0 ? Math.round((done / total) * 100) : 0 };
   }, [projects]);
 
+  // Build a hash of current project/task state to detect changes
+  const dataHash = useMemo(() => {
+    const sig = projects.map(p => p.id + ":" + p.tasks.map(t => t.id + (t.done ? "1" : "0")).join(",")).join("|");
+    return sig;
+  }, [projects]);
+  const isStale = dataHash !== cachedHash;
+  const hasKey = !!localStorage.getItem(PT_GEMINI_KEY);
+
+  const buildPrompt = () => {
+    const lines = [];
+    lines.push("Create a beautiful soft watercolor illustration on white background:");
+    lines.push("A clear glass vase on a table. Inside the vase are flowers — each flower represents a completed task. Scattered on the table beside the vase are flower buds — each bud is a task not yet completed.");
+    lines.push("");
+    projects.forEach((p, i) => {
+      const pHue = projectHueOf(p, projectIndexMap[p.id] ?? i);
+      const pColor = getProjectColor(pHue);
+      const done = p.tasks.filter(t => t.done);
+      const todo = p.tasks.filter(t => !t.done);
+      if (done.length > 0) lines.push(`In the vase: ${done.length} flowers in ${pColor} tones (project: ${p.name || "unnamed"})`);
+      if (todo.length > 0) lines.push(`On the table: ${todo.length} small buds in ${pColor} tones (project: ${p.name || "unnamed"})`);
+    });
+    lines.push("");
+    lines.push("Style: soft minimal watercolor, gentle pastel tones, white background, elegant, no text, no labels.");
+    return lines.join("\n");
+  };
+
+  const generate = async () => {
+    const key = localStorage.getItem(PT_GEMINI_KEY);
+    if (!key) { setError("请先在设置 ⚙ 中配置 Gemini API Key"); return; }
+    setGenerating(true);
+    setError("");
+    try {
+      const prompt = buildPrompt();
+      const resp = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-preview-image-generation:generateContent?key=" + key,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseModalities: ["IMAGE", "TEXT"] }
+          })
+        }
+      );
+      if (!resp.ok) { const t = await resp.text(); throw new Error("HTTP " + resp.status + ": " + t.slice(0, 200)); }
+      const data = await resp.json();
+      const parts = data.candidates?.[0]?.content?.parts || [];
+      const imgPart = parts.find(p => p.inlineData);
+      if (!imgPart) throw new Error("No image returned from Gemini");
+      const b64 = "data:" + (imgPart.inlineData.mimeType || "image/png") + ";base64," + imgPart.inlineData.data;
+      setCachedImg(b64);
+      setCachedHash(dataHash);
+      ptWriteLocalNoSync(PT_GEMINI_IMG_KEY, b64);
+      ptWriteLocalNoSync(PT_GEMINI_HASH_KEY, dataHash);
+    } catch (e) {
+      console.error("Gemini generation failed", e);
+      setError(e.message || String(e));
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  // Legend
+  const legend = projects.map((p, i) => {
+    const pIdx = projectIndexMap[p.id] ?? i;
+    const pHue = projectHueOf(p, pIdx);
+    const pColor = getProjectColor(pHue);
+    const done = p.tasks.filter(t => t.done).length;
+    const todo = p.tasks.filter(t => !t.done).length;
+    return { name: p.name || "未命名项目", color: pColor, done, todo };
+  });
+
   return (
     <div style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "20px 24px", marginBottom: 16 }}>
-      <h2 style={{ fontSize: 18, fontWeight: 600, margin: "0 0 16px" }}>统计总览</h2>
+      <h2 style={{ fontSize: 18, fontWeight: 600, margin: "0 0 16px" }}>统计</h2>
       <div style={{ display: "flex", gap: 24, marginBottom: 16, flexWrap: "wrap" }}>
         {[[stats.total, "总任务", "#343a40"], [stats.done, "已完成", "#2B8A3E"], [stats.overdue, "已过期", "#E03131"], [stats.rate + "%", "完成率", "#343a40"]].map(([v, label, c], i) => (
           <div key={i} style={{ textAlign: "center" }}>
@@ -1491,46 +1616,50 @@ function StatsView({ projects, projectIndexMap }) {
           </div>
         ))}
       </div>
-      <div style={{ marginBottom: 24 }}><ProgressBar value={stats.rate} height={6} /></div>
-      <h3 style={{ fontSize: 14, fontWeight: 600, color: "#495057", marginBottom: 16 }}>项目进度</h3>
-      {projects.length === 0 && <div style={{ textAlign: "center", padding: "32px 0", color: "#ced4da", fontSize: 13 }}>暂无项目</div>}
-      {projects.map((p, i) => {
-        const pIdx = projectIndexMap[p.id] ?? i;
-        const pHue = projectHueOf(p, pIdx);
-        const pColor = getProjectColor(pHue);
-        const total = p.tasks.length, done = p.tasks.filter(t => t.done).length;
-        const rate = total > 0 ? Math.round((done / total) * 100) : 0;
-        const sortedTasks = [...p.tasks].sort((a, b) => {
-          if (a.done !== b.done) return a.done ? -1 : 1;
-          return (a.dueDate || "9999").localeCompare(b.dueDate || "9999");
-        });
-        const truncate = (s, n) => { const str = s || "未命名"; return str.length > n ? str.slice(0, n) + "…" : str; };
-        return (
-          <div key={p.id} style={{ marginBottom: 16, padding: "16px 18px", border: "1px solid #f1f3f5", borderRadius: 10, borderLeft: `3px solid ${pColor}` }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-              <div style={{ fontSize: 14, fontWeight: 600, color: "#212529" }}>{p.name || "未命名项目"}</div>
-              <div style={{ fontSize: 12, color: "#868e96" }}>{done}/{total} <span style={{ fontWeight: 600, color: rate === 100 ? "#2B8A3E" : "#343a40" }}>{rate}%</span></div>
-            </div>
-            <div style={{ marginBottom: 12 }}><ProgressBar value={rate} height={4} /></div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {sortedTasks.map((t) => {
-                const color = resolveTaskColor(t, pHue, p.tasks.indexOf(t));
-                const overdue = !t.done && isOverdue(t.dueDate);
-                return (
-                  <div key={t.id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <div style={{ width: 18, height: 18, minWidth: 18, borderRadius: 4, background: t.done ? color : "transparent", border: t.done ? "none" : `2px dashed ${color}`, opacity: t.done ? 1 : 0.6, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      {t.done && <Check size={10} stroke="#fff" strokeWidth="3" />}
-                    </div>
-                    <span style={{ fontSize: 12, color: t.done ? "#adb5bd" : overdue ? "#E03131" : "#495057", textDecoration: t.done ? "line-through" : "none", fontWeight: 500 }}>{truncate(t.title, 10)}</span>
-                    {t.dueDate && <span style={{ fontSize: 10, color: overdue ? "#E03131" : "#ced4da", marginLeft: "auto", flexShrink: 0 }}>{new Date(t.dueDate + "T00:00:00").getMonth()+1}/{new Date(t.dueDate + "T00:00:00").getDate()}</span>}
-                  </div>
-                );
-              })}
-              {total === 0 && <span style={{ fontSize: 12, color: "#ced4da" }}>暂无任务</span>}
-            </div>
+      <div style={{ marginBottom: 20 }}><ProgressBar value={stats.rate} height={6} /></div>
+
+      {/* AI art section */}
+      <div style={{ border: "1px solid #f1f3f5", borderRadius: 10, padding: 16, marginBottom: 16, textAlign: "center" }}>
+        {cachedImg && !generating ? (
+          <div>
+            <img src={cachedImg} alt="AI generated stats art" style={{ maxWidth: "100%", borderRadius: 8, marginBottom: 12 }} />
+            {isStale && <div style={{ fontSize: 11, color: "#F08C00", marginBottom: 8 }}>任务数据已变更，可重新生成</div>}
           </div>
-        );
-      })}
+        ) : !generating ? (
+          <div style={{ padding: "32px 0", color: "#ced4da" }}>
+            <div style={{ fontSize: 36, marginBottom: 8 }}>🎨</div>
+            <div style={{ fontSize: 13 }}>用 AI 将你的任务进度生成一幅画</div>
+            <div style={{ fontSize: 11, color: "#adb5bd", marginTop: 4 }}>瓶中的花 = 已完成，散落的花苞 = 进行中</div>
+          </div>
+        ) : (
+          <div style={{ padding: "40px 0", color: "#868e96" }}>
+            <div style={{ fontSize: 13, marginBottom: 8 }}>正在生成…</div>
+            <div style={{ width: 24, height: 24, border: "3px solid #e9ecef", borderTop: "3px solid #343a40", borderRadius: "50%", margin: "0 auto", animation: "pt-pulse 0.8s linear infinite" }} />
+          </div>
+        )}
+        {error && <div style={{ fontSize: 12, color: "#E03131", marginTop: 8 }}>{error}</div>}
+        <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 12 }}>
+          {hasKey ? (
+            <button onClick={generate} disabled={generating} style={{ background: "#343a40", color: "#fff", border: "none", borderRadius: 6, padding: "8px 20px", fontSize: 13, fontWeight: 500, cursor: generating ? "wait" : "pointer", fontFamily: "inherit", opacity: generating ? 0.6 : 1 }}>{generating ? "生成中…" : cachedImg ? "重新生成" : "生成画作"}</button>
+          ) : (
+            <div style={{ fontSize: 12, color: "#868e96" }}>请先在 <button onClick={() => window.__ptOpenSettings()} style={{ background: "none", border: "none", color: "#1971c2", cursor: "pointer", fontSize: 12, fontFamily: "inherit", padding: 0, textDecoration: "underline" }}>设置</button> 中配置 Gemini API Key</div>
+          )}
+        </div>
+      </div>
+
+      {/* Legend */}
+      {legend.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {legend.map((l, i) => (
+            <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12 }}>
+              <div style={{ width: 12, height: 12, borderRadius: 3, background: l.color, flexShrink: 0 }} />
+              <span style={{ color: "#495057", fontWeight: 500 }}>{l.name}</span>
+              <span style={{ color: "#2B8A3E" }}>{l.done} 完成</span>
+              <span style={{ color: "#868e96" }}>{l.todo} 进行中</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -1595,6 +1724,16 @@ function SettingsPanel({ settings, onChange, onClose }) {
               <option value="stats">统计</option>
             </select>
           </div>
+          <div style={{ padding: "12px 0 0", borderTop: "1px solid #f1f3f5" }}>
+            <div style={{ fontSize: 13, fontWeight: 500, color: "#212529" }}>Gemini API Key</div>
+            <div style={{ fontSize: 11, color: "#adb5bd", marginTop: 2, marginBottom: 8 }}>用于统计页面的 AI 画作生成（<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style={{ color: "#1971c2" }}>获取 Key</a>）</div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input type="password" id="pt-gemini-input" placeholder="AIza..." defaultValue="" spellCheck="false" autoComplete="off" style={{ flex: 1, padding: "8px 10px", fontSize: 12, border: "1.5px solid #dee2e6", borderRadius: 6, outline: "none", fontFamily: "ui-monospace, monospace" }} />
+              <button onClick={() => { const v = document.getElementById("pt-gemini-input").value.trim(); if (v) { ptWriteLocalNoSync(PT_GEMINI_KEY, v); alert("已保存"); } }} className="primary" style={{ flexShrink: 0 }}>保存</button>
+              <button onClick={() => { localStorage.removeItem(PT_GEMINI_KEY); localStorage.removeItem(PT_GEMINI_IMG_KEY); localStorage.removeItem(PT_GEMINI_HASH_KEY); alert("已清除"); }} className="danger" style={{ flexShrink: 0 }}>清除</button>
+            </div>
+            {localStorage.getItem(PT_GEMINI_KEY) && <div style={{ fontSize: 11, color: "#2B8A3E", marginTop: 6 }}>已配置 ✓</div>}
+          </div>
         </div>
       </div>
     </div>
@@ -1607,8 +1746,10 @@ function App() {
   const [trash, setTrash] = useState([]);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState("all");
   const [view, setView] = useState(DEFAULT_SETTINGS.defaultView);
+  const [listMode, setListMode] = useState("detail");
+  const [showDoneProj, setShowDoneProj] = useState(true);
+  const [showDoneTask, setShowDoneTask] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragProjIdx, setDragProjIdx] = useState(null);
 
@@ -1658,7 +1799,7 @@ function App() {
   const clearTrash = () => setTrash([]);
   const allTasks = projects.flatMap((p) => p.tasks);
   const totalDone = allTasks.filter((t) => t.done).length, totalAll = allTasks.length;
-  const filteredProjects = useMemo(() => { if (filter === "all") return projects; return projects.filter((p) => { const done = p.tasks.length > 0 && p.tasks.every((t) => t.done); return filter === "done" ? done : !done; }); }, [projects, filter]);
+  const visibleProjects = useMemo(() => { if (showDoneProj) return projects; return projects.filter((p) => !(p.tasks.length > 0 && p.tasks.every((t) => t.done))); }, [projects, showDoneProj]);
 
   // Project drag handlers
   const handleProjDragStart = (idx) => (e) => { setDragProjIdx(idx); e.dataTransfer.effectAllowed = "move"; };
@@ -1701,18 +1842,36 @@ function App() {
       {view === "tasks" ? (
         <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} />
       ) : view === "list" ? (<>
-        <div style={{ display: "flex", gap: 4, marginBottom: 20 }}>{[["all", "全部"], ["active", "进行中"], ["done", "已完成"]].map(([k, l]) => (<button key={k} onClick={() => setFilter(k)} style={{ background: filter === k ? "#343a40" : "transparent", color: filter === k ? "#fff" : "#868e96", border: "none", borderRadius: 5, padding: "5px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", transition: "all 0.15s", fontFamily: "inherit" }}>{l}</button>))}</div>
-        {filteredProjects.map((p, i) => {
-          const realIdx = projects.indexOf(p);
-          return <ProjectCard key={p.id} project={p} projIdx={projectIndexMap[p.id] ?? i}
-            onUpdate={updateProject} onDelete={() => deleteProject(p.id)}
-            onDragStart={handleProjDragStart(realIdx)}
-            onDragOver={handleProjDragOver(realIdx)}
-            onDrop={handleProjDrop(realIdx)}
-            onDragEnd={handleProjDragEnd}
-            settings={settings}
-          />;
-        })}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
+          <div style={{ display: "flex", gap: 4 }}>
+            {[["detail", "详细"], ["overview", "全局"]].map(([k, l]) => (
+              <button key={k} onClick={() => setListMode(k)} style={{ background: listMode === k ? "#343a40" : "transparent", color: listMode === k ? "#fff" : "#868e96", border: "none", borderRadius: 5, padding: "5px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", transition: "all 0.15s", fontFamily: "inherit" }}>{l}</button>
+            ))}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#868e96", cursor: "pointer", userSelect: "none" }}>
+              <input type="checkbox" checked={showDoneProj} onChange={() => setShowDoneProj(!showDoneProj)} style={{ accentColor: "#343a40" }} /> 已完成项目
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#868e96", cursor: "pointer", userSelect: "none" }}>
+              <input type="checkbox" checked={showDoneTask} onChange={() => setShowDoneTask(!showDoneTask)} style={{ accentColor: "#343a40" }} /> 已完成任务
+            </label>
+          </div>
+        </div>
+        {listMode === "detail" ? (<>
+          {visibleProjects.map((p, i) => {
+            const realIdx = projects.indexOf(p);
+            return <ProjectCard key={p.id} project={p} projIdx={projectIndexMap[p.id] ?? i}
+              onUpdate={updateProject} onDelete={() => deleteProject(p.id)}
+              onDragStart={handleProjDragStart(realIdx)}
+              onDragOver={handleProjDragOver(realIdx)}
+              onDrop={handleProjDrop(realIdx)}
+              onDragEnd={handleProjDragEnd}
+              settings={{ ...settings, showCompleted: showDoneTask }}
+            />;
+          })}
+        </>) : (
+          <ProjectOverview projects={visibleProjects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} showDoneTask={showDoneTask} />
+        )}
         {projects.length === 0 && <div style={{ textAlign: "center", padding: "60px 0", color: "#adb5bd" }}><div style={{ fontSize: 40, marginBottom: 12 }}>□</div><p style={{ fontSize: 14, margin: 0 }}>还没有项目</p><p style={{ fontSize: 12, marginTop: 4 }}>点击下方按钮开始</p></div>}
         <button onClick={addProject} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", padding: "14px 0", background: "#343a40", color: "#fff", border: "none", borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: "pointer", transition: "background 0.15s", fontFamily: "inherit", marginTop: 8 }} onMouseEnter={(e) => (e.currentTarget.style.background = "#212529")} onMouseLeave={(e) => (e.currentTarget.style.background = "#343a40")}><Plus size={16} /> 新建项目</button>
       </>) : view === "calendar" ? (
