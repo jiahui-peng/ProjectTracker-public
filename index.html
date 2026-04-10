@@ -835,7 +835,7 @@ const emptyTask = () => ({ id: uid(), title: "", done: false, priority: "medium"
 const emptySubtask = () => ({ id: uid(), title: "", done: false, note: "" });
 
 // ─── Default Settings ───
-const DEFAULT_SETTINGS = { showCompleted: true, completedToBottom: true, autoCollapseCompleted: false, defaultView: "today" };
+const DEFAULT_SETTINGS = { showCompleted: true, completedToBottom: true, autoCollapseCompleted: false, defaultView: "tasks" };
 
 // ─── Icons ───
 const Icon = ({ d, size = 16, stroke = "currentColor", fill = "none", ...props }) => (
@@ -859,6 +859,7 @@ const GripIcon = (p) => <Icon d={<><circle cx="9" cy="5" r="1" fill="currentColo
 const SunIcon = (p) => <Icon d={<><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></>} {...p} />;
 const CalendarIcon = (p) => <Icon d={<><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></>} {...p} />;
 const ClipboardIcon = (p) => <Icon d={<><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></>} {...p} />;
+const BarChartIcon = (p) => <Icon d={<><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></>} {...p} />;
 const NoteIcon = (p) => <Icon d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" {...p} />;
 
 function Checkbox({ checked, onChange, size = 18 }) {
@@ -1190,11 +1191,13 @@ function TaskDetailModal({ task, onClose, onToggle }) {
   );
 }
 
-// ─── Task List Views (Today / This Week / All) ───
-function TaskListView({ projects, projectIndexMap, onToggleTask, mode }) {
+// ─── Task List View (unified: today / week / all with inline controls) ───
+function TaskListView({ projects, projectIndexMap, onToggleTask }) {
+  const [mode, setMode] = useState("today");
   const [sortBy, setSortBy] = useState("dueDate");
+  const [showDone, setShowDone] = useState(false);
+  const [filterTag, setFilterTag] = useState("");
   const [detailTask, setDetailTask] = useState(null);
-  const today = toDS(new Date());
 
   const allTasks = useMemo(() => {
     const tasks = [];
@@ -1209,41 +1212,47 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, mode }) {
     return tasks;
   }, [projects, projectIndexMap]);
 
+  const allTags = useMemo(() => {
+    const s = new Set();
+    allTasks.forEach(t => t.tags.forEach(tag => s.add(tag)));
+    return [...s].sort();
+  }, [allTasks]);
+
   const filtered = useMemo(() => {
-    if (mode === "all") return allTasks;
+    let result = allTasks;
     const now = new Date();
     const todayStr = toDS(now);
     if (mode === "today") {
-      return allTasks.filter(t => {
-        if (t.done) return false;
+      result = result.filter(t => {
         if (t.dueDate === todayStr) return true;
         if (t.startDate && t.dueDate && t.startDate <= todayStr && t.dueDate >= todayStr) return true;
-        if (t.dueDate && t.dueDate < todayStr) return true; // overdue
+        if (t.dueDate && t.dueDate < todayStr && !t.done) return true;
+        if (!t.dueDate && !t.startDate) return false;
         return false;
       });
-    }
-    if (mode === "week") {
+    } else if (mode === "week") {
       const weekEnd = new Date(now);
       weekEnd.setDate(weekEnd.getDate() + 6);
       const weekEndStr = toDS(weekEnd);
-      return allTasks.filter(t => {
-        if (t.done) return false;
+      result = result.filter(t => {
         if (t.dueDate && t.dueDate >= todayStr && t.dueDate <= weekEndStr) return true;
         if (t.startDate && t.dueDate && t.startDate <= weekEndStr && t.dueDate >= todayStr) return true;
-        if (t.dueDate && t.dueDate < todayStr) return true; // overdue
+        if (t.dueDate && t.dueDate < todayStr && !t.done) return true;
+        if (!t.dueDate && !t.startDate) return false;
         return false;
       });
     }
-    return allTasks;
-  }, [allTasks, mode]);
+    if (!showDone) result = result.filter(t => !t.done);
+    if (filterTag) result = result.filter(t => t.tags.includes(filterTag));
+    return result;
+  }, [allTasks, mode, showDone, filterTag]);
 
   const sorted = useMemo(() => {
     const arr = [...filtered];
     const priorityOrder = { high: 0, medium: 1, low: 2 };
     if (sortBy === "dueDate") arr.sort((a, b) => {
-      const ad = a.dueDate || "9999", bd = b.dueDate || "9999";
       if (a.done !== b.done) return a.done ? 1 : -1;
-      return ad.localeCompare(bd);
+      return (a.dueDate || "9999").localeCompare(b.dueDate || "9999");
     });
     else if (sortBy === "priority") arr.sort((a, b) => {
       if (a.done !== b.done) return a.done ? 1 : -1;
@@ -1252,6 +1261,10 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, mode }) {
     else if (sortBy === "project") arr.sort((a, b) => {
       if (a.done !== b.done) return a.done ? 1 : -1;
       return (a._pName || "").localeCompare(b._pName || "");
+    });
+    else if (sortBy === "tag") arr.sort((a, b) => {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      return (a.tags[0] || "\uffff").localeCompare(b.tags[0] || "\uffff");
     });
     else if (sortBy === "status") arr.sort((a, b) => {
       if (a.done !== b.done) return a.done ? 1 : -1;
@@ -1262,23 +1275,38 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, mode }) {
     return arr;
   }, [filtered, sortBy]);
 
-  const titles = { today: "今日任务", week: "本周任务", all: "所有任务" };
   const fmtDate = (d) => { if (!d) return "—"; const dt = new Date(d + "T00:00:00"); return `${dt.getMonth()+1}/${dt.getDate()}`; };
 
   return (
     <div style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "20px 24px", marginBottom: 16 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
-        <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>{titles[mode]} <span style={{ fontSize: 13, color: "#868e96", fontWeight: 400 }}>({sorted.length})</span></h2>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span style={{ fontSize: 11, color: "#adb5bd" }}>排序:</span>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14, flexWrap: "wrap", gap: 10 }}>
+        <div style={{ display: "flex", gap: 4 }}>
+          {[["today", "今日"], ["week", "本周"], ["all", "所有"]].map(([k, l]) => (
+            <button key={k} onClick={() => setMode(k)} style={{ background: mode === k ? "#343a40" : "transparent", color: mode === k ? "#fff" : "#868e96", border: "none", borderRadius: 5, padding: "5px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", transition: "all 0.15s", fontFamily: "inherit" }}>{l}</button>
+          ))}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#868e96", cursor: "pointer", userSelect: "none" }}>
+            <input type="checkbox" checked={showDone} onChange={() => setShowDone(!showDone)} style={{ accentColor: "#343a40" }} /> 已完成
+          </label>
           <select value={sortBy} onChange={e => setSortBy(e.target.value)} style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "3px 8px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057", background: "#fff" }}>
-            <option value="dueDate">截止日期</option>
-            <option value="priority">优先级</option>
-            <option value="project">项目</option>
-            <option value="status">状态</option>
+            <option value="dueDate">按截止日期</option>
+            <option value="priority">按优先级</option>
+            <option value="project">按项目</option>
+            <option value="tag">按标签</option>
+            <option value="status">按状态</option>
           </select>
         </div>
       </div>
+      {allTags.length > 0 && (
+        <div style={{ display: "flex", gap: 4, marginBottom: 14, flexWrap: "wrap" }}>
+          <button onClick={() => setFilterTag("")} style={{ padding: "2px 10px", borderRadius: 3, border: !filterTag ? "1px solid #343a40" : "1px solid #e9ecef", background: !filterTag ? "#343a40" : "#fff", color: !filterTag ? "#fff" : "#868e96", fontSize: 11, cursor: "pointer", fontFamily: "inherit" }}>全部</button>
+          {allTags.map(tag => (
+            <button key={tag} onClick={() => setFilterTag(filterTag === tag ? "" : tag)} style={{ padding: "2px 10px", borderRadius: 3, border: filterTag === tag ? "1px solid #343a40" : "1px solid #e9ecef", background: filterTag === tag ? "#343a40" : "#fff", color: filterTag === tag ? "#fff" : "#868e96", fontSize: 11, cursor: "pointer", fontFamily: "inherit" }}>{tag}</button>
+          ))}
+        </div>
+      )}
+      <div style={{ fontSize: 12, color: "#adb5bd", marginBottom: 10 }}>{sorted.length} 个任务</div>
       {sorted.length === 0 && <div style={{ textAlign: "center", padding: "32px 0", color: "#ced4da", fontSize: 13 }}>{mode === "today" ? "今天没有待办任务 🎉" : mode === "week" ? "本周没有待办任务" : "暂无任务"}</div>}
       {sorted.map(t => (
         <div key={t.id + t._pId} onClick={() => setDetailTask(t)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px", borderBottom: "1px solid #f8f9fa", cursor: "pointer", opacity: t.done ? 0.5 : 1, transition: "background 0.1s" }} onMouseEnter={e => e.currentTarget.style.background = "#fafafa"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
@@ -1442,6 +1470,67 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
   );
 }
 
+// ─── Stats View ───
+function StatsView({ projects, projectIndexMap }) {
+  const stats = useMemo(() => {
+    let total = 0, done = 0, overdue = 0;
+    projects.forEach(p => p.tasks.forEach(t => { total++; if (t.done) done++; else if (isOverdue(t.dueDate)) overdue++; }));
+    return { total, done, overdue, rate: total > 0 ? Math.round((done / total) * 100) : 0 };
+  }, [projects]);
+
+  return (
+    <div style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "20px 24px", marginBottom: 16 }}>
+      <h2 style={{ fontSize: 18, fontWeight: 600, margin: "0 0 16px" }}>统计总览</h2>
+      <div style={{ display: "flex", gap: 24, marginBottom: 16, flexWrap: "wrap" }}>
+        {[[stats.total, "总任务", "#343a40"], [stats.done, "已完成", "#2B8A3E"], [stats.overdue, "已过期", "#E03131"], [stats.rate + "%", "完成率", "#343a40"]].map(([v, label, c], i) => (
+          <div key={i} style={{ textAlign: "center" }}>
+            <div style={{ fontSize: 28, fontWeight: 700, color: c }}>{v}</div>
+            <div style={{ fontSize: 11, color: "#868e96" }}>{label}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ marginBottom: 24 }}><ProgressBar value={stats.rate} height={6} /></div>
+      <h3 style={{ fontSize: 14, fontWeight: 600, color: "#495057", marginBottom: 16 }}>项目进度</h3>
+      {projects.length === 0 && <div style={{ textAlign: "center", padding: "32px 0", color: "#ced4da", fontSize: 13 }}>暂无项目</div>}
+      {projects.map((p, i) => {
+        const pIdx = projectIndexMap[p.id] ?? i;
+        const pHue = projectHueOf(p, pIdx);
+        const pColor = getProjectColor(pHue);
+        const total = p.tasks.length, done = p.tasks.filter(t => t.done).length;
+        const rate = total > 0 ? Math.round((done / total) * 100) : 0;
+        const sortedTasks = [...p.tasks].sort((a, b) => {
+          if (a.done !== b.done) return a.done ? -1 : 1;
+          return (a.dueDate || "9999").localeCompare(b.dueDate || "9999");
+        });
+        return (
+          <div key={p.id} style={{ marginBottom: 20, padding: "14px 16px", border: "1px solid #f1f3f5", borderRadius: 8, borderLeft: `3px solid ${pColor}` }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+              <div style={{ fontSize: 14, fontWeight: 600, color: "#212529" }}>{p.name || "未命名项目"}</div>
+              <div style={{ fontSize: 12, color: "#868e96" }}>{done}/{total} <span style={{ fontWeight: 600, color: rate === 100 ? "#2B8A3E" : "#343a40" }}>{rate}%</span></div>
+            </div>
+            <div style={{ marginBottom: 10 }}><ProgressBar value={rate} height={4} /></div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+              {sortedTasks.map((t) => {
+                const color = resolveTaskColor(t, pHue, p.tasks.indexOf(t));
+                return (
+                  <div key={t.id} title={`${t.title || "未命名"}${t.done ? " ✓" : ""}${t.dueDate ? ` (截止: ${t.dueDate})` : ""}`}
+                    style={{ width: 24, height: 24, borderRadius: 4, background: t.done ? color : "transparent", border: t.done ? "none" : `2px dashed ${color}`, opacity: t.done ? 1 : 0.6, display: "flex", alignItems: "center", justifyContent: "center", cursor: "default", transition: "transform 0.1s" }}
+                    onMouseEnter={e => e.currentTarget.style.transform = "scale(1.2)"}
+                    onMouseLeave={e => e.currentTarget.style.transform = "scale(1)"}
+                  >
+                    {t.done && <Check size={12} stroke="#fff" strokeWidth="3" />}
+                  </div>
+                );
+              })}
+              {total === 0 && <span style={{ fontSize: 12, color: "#ced4da" }}>暂无任务</span>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // ─── Recycle Bin ───
 function RecycleBin({ trash, onRestore, onPermDelete, onClear }) {
   const [open, setOpen] = useState(false);
@@ -1496,11 +1585,10 @@ function SettingsPanel({ settings, onChange, onClose }) {
               <div style={{ fontSize: 11, color: "#adb5bd", marginTop: 2 }}>下次打开 app 时显示的页面</div>
             </div>
             <select value={settings.defaultView} onChange={e => onChange({ ...settings, defaultView: e.target.value })} style={{ padding: "5px 10px", borderRadius: 6, border: "1px solid #dee2e6", fontSize: 12, background: "#fff", cursor: "pointer", fontFamily: "inherit", color: "#343a40" }}>
-              <option value="today">今日</option>
-              <option value="week">本周</option>
-              <option value="list">项目列表</option>
-              <option value="alltasks">任务</option>
+              <option value="tasks">任务</option>
+              <option value="list">项目</option>
               <option value="calendar">日历</option>
+              <option value="stats">统计</option>
             </select>
           </div>
         </div>
@@ -1536,6 +1624,8 @@ function App() {
     }
     if (data?.trash) setTrash(data.trash);
     const merged = { ...DEFAULT_SETTINGS, ...(data?.settings || {}) };
+    // Migrate old view keys to new ones
+    if (["today", "week", "alltasks"].includes(merged.defaultView)) merged.defaultView = "tasks";
     setSettings(merged);
     setView(merged.defaultView);
     setLoading(false);
@@ -1584,11 +1674,10 @@ function App() {
   if (loading) return <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", fontFamily: "'DM Sans', 'Noto Sans SC', sans-serif", color: "#868e96" }}>加载中…</div>;
 
   const viewTabs = [
-    ["list", <ListIcon size={14} />, "列表"],
-    ["today", <SunIcon size={14} />, "今日"],
-    ["week", <CalendarIcon size={14} />, "本周"],
-    ["alltasks", <ClipboardIcon size={14} />, "任务"],
+    ["tasks", <ClipboardIcon size={14} />, "任务"],
+    ["list", <ListIcon size={14} />, "项目"],
     ["calendar", <GridIcon size={14} />, "日历"],
+    ["stats", <BarChartIcon size={14} />, "统计"],
   ];
 
   return (
@@ -1605,7 +1694,9 @@ function App() {
         </div>
       </div>
 
-      {view === "list" ? (<>
+      {view === "tasks" ? (
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} />
+      ) : view === "list" ? (<>
         <div style={{ display: "flex", gap: 4, marginBottom: 20 }}>{[["all", "全部"], ["active", "进行中"], ["done", "已完成"]].map(([k, l]) => (<button key={k} onClick={() => setFilter(k)} style={{ background: filter === k ? "#343a40" : "transparent", color: filter === k ? "#fff" : "#868e96", border: "none", borderRadius: 5, padding: "5px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", transition: "all 0.15s", fontFamily: "inherit" }}>{l}</button>))}</div>
         {filteredProjects.map((p, i) => {
           const realIdx = projects.indexOf(p);
@@ -1622,8 +1713,10 @@ function App() {
         <button onClick={addProject} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", padding: "14px 0", background: "#343a40", color: "#fff", border: "none", borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: "pointer", transition: "background 0.15s", fontFamily: "inherit", marginTop: 8 }} onMouseEnter={(e) => (e.currentTarget.style.background = "#212529")} onMouseLeave={(e) => (e.currentTarget.style.background = "#343a40")}><Plus size={16} /> 新建项目</button>
       </>) : view === "calendar" ? (
         <CalendarView projects={projects} onToggleTask={toggleTaskDone} projectIndexMap={projectIndexMap} />
+      ) : view === "stats" ? (
+        <StatsView projects={projects} projectIndexMap={projectIndexMap} />
       ) : (
-        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} mode={view === "today" ? "today" : view === "week" ? "week" : "all"} />
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} />
       )}
 
       <RecycleBin trash={trash} onRestore={restoreItem} onPermDelete={permDelete} onClear={clearTrash} />
