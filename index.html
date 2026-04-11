@@ -84,14 +84,40 @@
   .pt-device-empty { text-align: center; padding: 24px; color: #868e96; font-size: 13px; }
 
   /* ─── Garden animations ─── */
-  @keyframes pt-drop { 0% { transform: translateY(0); opacity: 0.85; } 100% { transform: translateY(min(60vh,400px)); opacity: 0; } }
-  @keyframes pt-sun-ring { 0% { transform: scale(0); opacity: 0; } 15% { opacity: 0.7; } 100% { transform: scale(4); opacity: 0; } }
-  @keyframes pt-warm { 0%,100% { opacity: 0; } 25%,75% { opacity: 0.12; } }
-  @keyframes pt-splash { 0% { transform: scale(0); opacity: 0.6; } 100% { transform: scale(1); opacity: 0; } }
-  .pt-drop { position: absolute; width: 4px; height: 7px; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; background: #64b5f6; animation: pt-drop 2s ease-in forwards; pointer-events: none; }
-  .pt-sun-ring { position: absolute; border-radius: 50%; border: 2px solid #ffb74d; animation: pt-sun-ring 2.5s ease-out forwards; pointer-events: none; }
   .pt-garden-wrap { position: relative; border-radius: 10px; overflow: hidden; margin-bottom: 12px; }
   .pt-garden-overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: 10px; }
+
+  /* Cloud + rain */
+  @keyframes pt-cloud-life {
+    0% { opacity: 0; transform: translateY(-25px); }
+    10% { opacity: 0.92; transform: translateY(0); }
+    78% { opacity: 0.88; }
+    100% { opacity: 0; transform: translateY(-15px); }
+  }
+  @keyframes pt-rain-life {
+    0%,6% { opacity: 0; } 14% { opacity: 1; } 76% { opacity: 1; } 90%,100% { opacity: 0; }
+  }
+  @keyframes pt-rain-line {
+    0% { transform: translateY(0); }
+    100% { transform: translateY(min(55vh,380px)); }
+  }
+  .pt-cloud { position: absolute; top: 0; left: 5%; right: 5%; height: 38px; background: linear-gradient(180deg, #546e7a 0%, #78909c 50%, transparent 100%); border-radius: 0 0 50% 50%/0 0 100% 100%; }
+  .pt-cloud::before, .pt-cloud::after { content: ''; position: absolute; background: #607d8b; border-radius: 50%; }
+  .pt-cloud::before { width: 60px; height: 36px; top: -14px; left: 20%; }
+  .pt-cloud::after { width: 80px; height: 40px; top: -18px; left: 50%; }
+  .pt-rain-line { position: absolute; width: 1.5px; background: linear-gradient(to bottom, transparent, rgba(144,202,249,0.7)); border-radius: 0 0 1px 1px; }
+
+  /* Sunshine + warm */
+  @keyframes pt-mist-life {
+    0% { opacity: 0.4; } 35% { opacity: 0.15; } 70%,100% { opacity: 0; }
+  }
+  @keyframes pt-warm-life {
+    0%,12% { opacity: 0; } 30% { opacity: 0.13; } 78% { opacity: 0.13; } 100% { opacity: 0; }
+  }
+  @keyframes pt-sun-life {
+    0%,18% { opacity: 0; transform: scale(0.4); } 35% { opacity: 0.9; transform: scale(1); } 80% { opacity: 0.85; } 100% { opacity: 0; }
+  }
+  .pt-mist { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 30%, rgba(255,255,255,0.9) 0%, transparent 70%); }
 
   /* ─── Mobile (portrait) ─── */
   @media (max-width: 600px) {
@@ -1550,13 +1576,23 @@ function StatsView({ projects, projectIndexMap }) {
 
   const [waterActive, setWaterActive] = useState(false);
   const [sunActive, setSunActive] = useState(false);
+  const [sparkle, setSparkle] = useState(false);
   const [funMode, setFunMode] = useState(true);
   const [charges, setCharges] = useState(stats.done);
   useEffect(() => { setCharges(stats.done); }, [stats.done]);
 
+  const busy = waterActive || sunActive;
   const canUse = !funMode || charges > 0;
-  const doWater = () => { if (!canUse || waterActive) return; if (funMode) setCharges(c => c - 1); setWaterActive(true); setTimeout(() => setWaterActive(false), 2800); };
-  const doSun = () => { if (!canUse || sunActive) return; if (funMode) setCharges(c => c - 1); setSunActive(true); setTimeout(() => setSunActive(false), 3000); };
+  const triggerEffect = (type) => {
+    if (!canUse || busy) return;
+    const isFun = funMode;
+    if (isFun) setCharges(c => c - 1);
+    const dur = isFun ? 5500 : 3800;
+    if (type === "water") setWaterActive(true);
+    else setSunActive(true);
+    if (isFun) setTimeout(() => setSparkle(true), dur - 1200);
+    setTimeout(() => { setWaterActive(false); setSunActive(false); setSparkle(false); }, dur);
+  };
 
   const containerRef = useRef(null);
   const [cw, setCw] = useState(700);
@@ -1573,16 +1609,15 @@ function StatsView({ projects, projectIndexMap }) {
     return projects.map((p, i) => {
       const pIdx = projectIndexMap[p.id] ?? i;
       const pHue = projectHueOf(p, pIdx);
-      const pColor = getProjectColor(pHue);
       const tasks = p.tasks.map((t, ti) => ({ ...t, _color: resolveTaskColor(t, pHue, ti) }));
       const done = tasks.filter(t => t.done).length;
-      return { id: p.id, name: p.name || "未命名", pColor, pHue, tasks, done, total: tasks.length };
+      return { id: p.id, name: p.name || "未命名", pHue, tasks, done, total: tasks.length };
     });
   }, [projects, projectIndexMap]);
 
   const padL = 10, padR = 10, svgW = cw;
   const minSpacing = 28, maxSpacing = 48;
-  const labelH = 22, flowerAbove = 34, vineBelow = 10, rowGap = 10;
+  const labelH = 22, flowerAbove = 44, vineBelow = 14, rowGap = 14;
 
   const rowLayouts = vineData.map(proj => {
     const usableW = svgW - padL - padR;
@@ -1599,18 +1634,9 @@ function StatsView({ projects, projectIndexMap }) {
   const vinePathD = (y0, w, seed) => { const pts = []; for (let x = 0; x <= w; x += 3) pts.push(`${x},${y0 + Math.sin(x * 0.04 + seed) * 4}`); return "M " + pts.join(" L "); };
   const vineYAt = (x, y0, seed) => y0 + Math.sin(x * 0.04 + seed) * 4;
 
-  // Water drops data (random positions, generated once per activation)
-  const drops = useMemo(() => Array.from({ length: 25 }, (_, i) => ({
-    left: `${3 + ((i * 37 + i * i * 3) % 94)}%`,
-    delay: `${(i * 0.11) % 1.8}s`,
-    size: 3 + (i % 3),
-  })), []);
-
-  // Sun rings
-  const rings = useMemo(() => Array.from({ length: 5 }, (_, i) => ({
-    delay: `${i * 0.4}s`,
-    size: 30 + i * 10,
-  })), []);
+  const rainCount = funMode ? 40 : 22;
+  const rainDur = funMode ? "5.5s" : "3.8s";
+  const sunDur = funMode ? "5.5s" : "3.8s";
 
   return (
     <div ref={containerRef} style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "20px 24px", marginBottom: 16 }}>
@@ -1636,10 +1662,8 @@ function StatsView({ projects, projectIndexMap }) {
             </defs>
             <rect width={svgW} height={svgH} fill="url(#pt-sky)" rx="10" />
 
-            {/* Warm sunshine overlay */}
-            {sunActive && <rect width={svgW} height={svgH} fill="#fff8e1" opacity="0.18" rx="10">
-              <animate attributeName="opacity" values="0;0.18;0.18;0" dur="3s" fill="freeze" />
-            </rect>}
+            {/* Warm sunshine overlay in SVG */}
+            {sunActive && <rect width={svgW} height={svgH} fill="#fff3e0" rx="10" style={{ animation: `pt-warm-life ${sunDur} ease forwards` }} />}
 
             {vineData.map((proj, pi) => {
               const layout = rowLayouts[pi];
@@ -1690,6 +1714,10 @@ function StatsView({ projects, projectIndexMap }) {
                                   return <ellipse key={j} cx={tx + jitter + Math.cos(r) * 5.5} cy={fy + Math.sin(r) * 5.5} rx="3.5" ry="4.5" fill={t._color} opacity="0.7" transform={`rotate(${a},${tx+jitter+Math.cos(r)*5.5},${fy+Math.sin(r)*5.5})`} />;
                                 })}
                                 <circle cx={tx + jitter} cy={fy} r="2.5" fill="#fff59d" opacity="0.9" />
+                                {sparkle && <circle cx={tx + jitter} cy={fy} fill="#fff" fillOpacity="0">
+                                  <animate attributeName="r" values="2;10;2" dur="0.8s" fill="freeze" />
+                                  <animate attributeName="fill-opacity" values="0;0.85;0" dur="0.8s" fill="freeze" />
+                                </circle>}
                                 <title>{`${t.title || "未命名"} ✓`}</title>
                               </g>
                             );
@@ -1716,27 +1744,38 @@ function StatsView({ projects, projectIndexMap }) {
             })}
           </svg>
 
-          {/* Water drops overlay */}
+          {/* Rain: cloud + drops */}
           {waterActive && <div className="pt-garden-overlay">
-            {drops.map((d, i) => <div key={i} className="pt-drop" style={{ left: d.left, top: "-2%", width: d.size, height: d.size * 1.6, animationDelay: d.delay }} />)}
+            <div className="pt-cloud" style={{ animation: `pt-cloud-life ${rainDur} ease forwards` }} />
+            <div style={{ position: "absolute", inset: 0, animation: `pt-rain-life ${rainDur} ease forwards` }}>
+              {Array.from({ length: rainCount }).map((_, i) => (
+                <div key={i} className="pt-rain-line" style={{
+                  left: `${2 + ((i * 31 + i * i * 3) % 96)}%`,
+                  top: "36px",
+                  height: 10 + (i % 4) * 3,
+                  animationName: "pt-rain-line",
+                  animationDuration: `${0.5 + (i % 3) * 0.15}s`,
+                  animationDelay: `${(i * 0.08) % 1.5}s`,
+                  animationTimingFunction: "linear",
+                  animationIterationCount: "infinite",
+                  opacity: 0.5 + (i % 3) * 0.15,
+                }} />
+              ))}
+            </div>
           </div>}
 
-          {/* Sunshine overlay */}
-          {sunActive && <div className="pt-garden-overlay" style={{ display: "flex", alignItems: "flex-start", justifyContent: "flex-end" }}>
-            <div style={{ position: "relative", width: 40, height: 40, marginTop: 10, marginRight: 10 }}>
-              <div style={{ width: 28, height: 28, borderRadius: "50%", background: "radial-gradient(circle, #ffee58 30%, #ffb74d 100%)", position: "absolute", top: 6, left: 6, boxShadow: "0 0 20px rgba(255,183,77,0.5)" }}>
-                <animate attributeName="opacity" values="0;1" dur="0.4s" fill="freeze" />
-              </div>
-              {rings.map((r, i) => <div key={i} className="pt-sun-ring" style={{ width: r.size, height: r.size, top: 20 - r.size / 2, left: 20 - r.size / 2, position: "absolute", animationDelay: r.delay }} />)}
-            </div>
+          {/* Sunshine: mist parts + warm glow + soft sun */}
+          {sunActive && <div className="pt-garden-overlay">
+            <div className="pt-mist" style={{ animation: `pt-mist-life ${sunDur} ease forwards` }} />
+            <div style={{ position: "absolute", top: 8, right: 12, width: 50, height: 50, borderRadius: "50%", background: "radial-gradient(circle, rgba(255,238,88,0.7) 0%, rgba(255,183,77,0.3) 50%, transparent 75%)", animation: `pt-sun-life ${sunDur} ease forwards` }} />
           </div>}
 
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", background: "#fafafa", fontSize: 10 }}>
             <span style={{ color: "#adb5bd" }}>🌸 盛开 = 已完成 &nbsp; 🌱 嫩芽 = 进行中</span>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {funMode && <span style={{ color: charges > 0 ? "#2B8A3E" : "#ced4da", fontWeight: 600, fontSize: 11 }}>✨{charges}</span>}
-              <button onClick={doWater} disabled={!canUse || waterActive} style={{ background: canUse && !waterActive ? "#e3f2fd" : "#f5f5f5", border: "none", borderRadius: 4, padding: "3px 8px", cursor: canUse && !waterActive ? "pointer" : "default", fontSize: 11, color: canUse ? "#1976d2" : "#ced4da", fontFamily: "inherit" }}>💧 浇水</button>
-              <button onClick={doSun} disabled={!canUse || sunActive} style={{ background: canUse && !sunActive ? "#fff8e1" : "#f5f5f5", border: "none", borderRadius: 4, padding: "3px 8px", cursor: canUse && !sunActive ? "pointer" : "default", fontSize: 11, color: canUse ? "#f57f17" : "#ced4da", fontFamily: "inherit" }}>☀️ 阳光</button>
+              <button onClick={() => triggerEffect("water")} disabled={!canUse || busy} style={{ background: canUse && !busy ? "#e3f2fd" : "#f5f5f5", border: "none", borderRadius: 4, padding: "3px 8px", cursor: canUse && !busy ? "pointer" : "default", fontSize: 11, color: canUse && !busy ? "#1976d2" : "#ced4da", fontFamily: "inherit" }}>💧 浇水</button>
+              <button onClick={() => triggerEffect("sun")} disabled={!canUse || busy} style={{ background: canUse && !busy ? "#fff8e1" : "#f5f5f5", border: "none", borderRadius: 4, padding: "3px 8px", cursor: canUse && !busy ? "pointer" : "default", fontSize: 11, color: canUse && !busy ? "#f57f17" : "#ced4da", fontFamily: "inherit" }}>☀️ 阳光</button>
               <button onClick={() => { setFunMode(!funMode); if (funMode) setCharges(stats.done); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 10, color: "#adb5bd", fontFamily: "inherit", padding: "3px 4px" }}>{funMode ? "🎮" : "♾️"}</button>
             </div>
           </div>
