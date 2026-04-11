@@ -82,6 +82,20 @@
   .pt-device-actions button { padding: 5px 10px !important; font-size: 11px !important; }
   .pt-device-loading { text-align: center; padding: 30px; color: #868e96; font-size: 13px; }
   .pt-device-empty { text-align: center; padding: 24px; color: #868e96; font-size: 13px; }
+
+  /* ─── Mobile (portrait) ─── */
+  @media (max-width: 600px) {
+    #pt-auth-bar { top: auto; bottom: 72px; right: auto; left: 10px; flex-direction: column; gap: 4px; }
+    #pt-auth-bar button { width: 26px; height: 26px; font-size: 11px; border-radius: 6px; }
+    #pt-sync-dot { width: 6px; height: 6px; }
+    .pt-app-header { flex-direction: column !important; align-items: stretch !important; gap: 12px !important; }
+    .pt-app-header-right { width: 100% !important; }
+    .pt-app-tabs { flex: 1; }
+    .pt-app-tabs button { flex: 1; justify-content: center !important; padding: 7px 4px !important; font-size: 12px !important; gap: 4px !important; }
+    .pt-app-wrap { padding: 16px 12px 80px !important; }
+    .pt-app-wrap h1 { font-size: 22px !important; }
+    .pt-app-wrap .pt-subtitle { font-size: 12px !important; }
+  }
 </style>
 </head>
 <body>
@@ -1845,12 +1859,12 @@ function App() {
   ];
 
   return (
-    <div style={{ fontFamily: "'DM Sans', 'Noto Sans SC', sans-serif", maxWidth: 760, margin: "0 auto", padding: "32px 20px 80px", minHeight: "100vh", color: "#212529" }}>
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 24 }}>
-        <div><h1 style={{ fontSize: 28, fontWeight: 700, margin: 0, letterSpacing: -0.5 }}>嘟嘟の苗圃</h1><p style={{ fontSize: 13, color: "#868e96", margin: "6px 0 0" }}>{projects.length} 个项目 · {totalDone}/{totalAll} 任务完成</p></div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+    <div className="pt-app-wrap" style={{ fontFamily: "'DM Sans', 'Noto Sans SC', sans-serif", maxWidth: 760, margin: "0 auto", padding: "32px 20px 80px", minHeight: "100vh", color: "#212529" }}>
+      <div className="pt-app-header" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 24 }}>
+        <div><h1 style={{ fontSize: 28, fontWeight: 700, margin: 0, letterSpacing: -0.5 }}>嘟嘟の苗圃</h1><p className="pt-subtitle" style={{ fontSize: 13, color: "#868e96", margin: "6px 0 0" }}>{projects.length} 个项目 · {totalDone}/{totalAll} 任务完成</p></div>
+        <div className="pt-app-header-right" style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <button onClick={() => setSettingsOpen(true)} style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 6, padding: "5px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center" }}><GearIcon size={16} /></button>
-          <div style={{ display: "flex", background: "#f1f3f5", borderRadius: 6, padding: 2 }}>
+          <div className="pt-app-tabs" style={{ display: "flex", background: "#f1f3f5", borderRadius: 6, padding: 2 }}>
             {viewTabs.map(([k, ic, label]) => (
               <button key={k} onClick={() => setView(k)} style={{ background: view === k ? "#fff" : "transparent", border: "none", borderRadius: 4, padding: "5px 8px", cursor: "pointer", display: "flex", alignItems: "center", gap: 3, fontSize: 11, color: view === k ? "#343a40" : "#868e96", fontWeight: view === k ? 600 : 400, boxShadow: view === k ? "0 1px 3px rgba(0,0,0,0.08)" : "none", transition: "all 0.15s", fontFamily: "inherit" }}>{ic} {label}</button>
             ))}
