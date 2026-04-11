@@ -109,9 +109,6 @@ const PT_DATA_FILE = "data.json";
 const PT_DEVICES_FILE = "devices.json";
 const PT_API_BASE = "https://api.github.com/repos/" + PT_REPO + "/contents/" + PT_DATA_FILE;
 const PT_DEVICES_API = "https://api.github.com/repos/" + PT_REPO + "/contents/" + PT_DEVICES_FILE;
-const PT_GEMINI_KEY = "project-tracker-gemini-key";
-const PT_GEMINI_IMG_KEY = "project-tracker-gemini-img";
-const PT_GEMINI_HASH_KEY = "project-tracker-gemini-hash";
 const PT_DEVICE_ID_KEY = "project-tracker-device-id";
 const PT_DEVICE_NAME_KEY = "project-tracker-device-name";
 const PT_LAST_HASH_KEY = "project-tracker-last-push-hash";
@@ -1520,93 +1517,53 @@ function ProjectOverview({ projects, projectIndexMap, onToggleTask, showDoneTask
   </>);
 }
 
-// ─── Stats View (AI-generated art via Gemini) ───
+// ─── Stats View (SVG Garden) ───
 function StatsView({ projects, projectIndexMap }) {
-  const [generating, setGenerating] = useState(false);
-  const [error, setError] = useState("");
-  const [cachedImg, setCachedImg] = useState(() => localStorage.getItem(PT_GEMINI_IMG_KEY) || "");
-  const [cachedHash, setCachedHash] = useState(() => localStorage.getItem(PT_GEMINI_HASH_KEY) || "");
-
   const stats = useMemo(() => {
     let total = 0, done = 0, overdue = 0;
     projects.forEach(p => p.tasks.forEach(t => { total++; if (t.done) done++; else if (isOverdue(t.dueDate)) overdue++; }));
     return { total, done, overdue, rate: total > 0 ? Math.round((done / total) * 100) : 0 };
   }, [projects]);
 
-  // Build a hash of current project/task state to detect changes
-  const dataHash = useMemo(() => {
-    const sig = projects.map(p => p.id + ":" + p.tasks.map(t => t.id + (t.done ? "1" : "0")).join(",")).join("|");
-    return sig;
-  }, [projects]);
-  const isStale = dataHash !== cachedHash;
-  const hasKey = !!localStorage.getItem(PT_GEMINI_KEY);
-
-  const buildPrompt = () => {
-    const lines = [];
-    lines.push("Create a beautiful soft watercolor illustration on white background:");
-    lines.push("A clear glass vase on a table. Inside the vase are flowers — each flower represents a completed task. Scattered on the table beside the vase are flower buds — each bud is a task not yet completed.");
-    lines.push("");
+  const gardenTasks = useMemo(() => {
+    const tasks = [];
     projects.forEach((p, i) => {
-      const pHue = projectHueOf(p, projectIndexMap[p.id] ?? i);
-      const pColor = getProjectColor(pHue);
-      const done = p.tasks.filter(t => t.done);
-      const todo = p.tasks.filter(t => !t.done);
-      if (done.length > 0) lines.push(`In the vase: ${done.length} flowers in ${pColor} tones (project: ${p.name || "unnamed"})`);
-      if (todo.length > 0) lines.push(`On the table: ${todo.length} small buds in ${pColor} tones (project: ${p.name || "unnamed"})`);
+      const pIdx = projectIndexMap[p.id] ?? i;
+      const pHue = projectHueOf(p, pIdx);
+      p.tasks.forEach((t, ti) => {
+        tasks.push({ ...t, _color: resolveTaskColor(t, pHue, ti), _pName: p.name || "未命名" });
+      });
     });
-    lines.push("");
-    lines.push("Style: soft minimal watercolor, gentle pastel tones, white background, elegant, no text, no labels.");
-    return lines.join("\n");
-  };
+    return tasks.sort((a, b) => (a.done === b.done ? 0 : a.done ? -1 : 1));
+  }, [projects, projectIndexMap]);
 
-  const generate = async () => {
-    const key = localStorage.getItem(PT_GEMINI_KEY);
-    if (!key) { setError("请先在设置 ⚙ 中配置 Gemini API Key"); return; }
-    setGenerating(true);
-    setError("");
-    try {
-      const prompt = buildPrompt();
-      const resp = await fetch(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp:generateContent?key=" + key,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseModalities: ["IMAGE", "TEXT"] }
-          })
-        }
-      );
-      if (!resp.ok) { const t = await resp.text(); throw new Error("HTTP " + resp.status + ": " + t.slice(0, 200)); }
-      const data = await resp.json();
-      const parts = data.candidates?.[0]?.content?.parts || [];
-      const imgPart = parts.find(p => p.inlineData);
-      if (!imgPart) throw new Error("No image returned from Gemini");
-      const b64 = "data:" + (imgPart.inlineData.mimeType || "image/png") + ";base64," + imgPart.inlineData.data;
-      setCachedImg(b64);
-      setCachedHash(dataHash);
-      ptWriteLocalNoSync(PT_GEMINI_IMG_KEY, b64);
-      ptWriteLocalNoSync(PT_GEMINI_HASH_KEY, dataHash);
-    } catch (e) {
-      console.error("Gemini generation failed", e);
-      setError(e.message || String(e));
-    } finally {
-      setGenerating(false);
-    }
-  };
+  const containerRef = useRef(null);
+  const [cols, setCols] = useState(12);
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const measure = () => { const w = containerRef.current.getBoundingClientRect().width - 48; setCols(Math.max(Math.floor(w / 48), 4)); };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(containerRef.current);
+    return () => ro.disconnect();
+  }, []);
 
-  // Legend
+  const cellW = 48, flowerH = 68;
+  const rows = Math.ceil(gardenTasks.length / cols) || 1;
+  const groundH = 16, grassH = 6;
+  const svgW = cols * cellW;
+  const svgH = rows * flowerH + groundH + grassH + 8;
+
   const legend = projects.map((p, i) => {
     const pIdx = projectIndexMap[p.id] ?? i;
-    const pHue = projectHueOf(p, pIdx);
-    const pColor = getProjectColor(pHue);
+    const pColor = getProjectColor(projectHueOf(p, pIdx));
     const done = p.tasks.filter(t => t.done).length;
     const todo = p.tasks.filter(t => !t.done).length;
-    return { name: p.name || "未命名项目", color: pColor, done, todo };
+    return { name: p.name || "未命名", color: pColor, done, todo };
   });
 
   return (
-    <div style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "20px 24px", marginBottom: 16 }}>
+    <div ref={containerRef} style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "20px 24px", marginBottom: 16 }}>
       <h2 style={{ fontSize: 18, fontWeight: 600, margin: "0 0 16px" }}>统计</h2>
       <div style={{ display: "flex", gap: 24, marginBottom: 16, flexWrap: "wrap" }}>
         {[[stats.total, "总任务", "#343a40"], [stats.done, "已完成", "#2B8A3E"], [stats.overdue, "已过期", "#E03131"], [stats.rate + "%", "完成率", "#343a40"]].map(([v, label, c], i) => (
@@ -1618,36 +1575,58 @@ function StatsView({ projects, projectIndexMap }) {
       </div>
       <div style={{ marginBottom: 20 }}><ProgressBar value={stats.rate} height={6} /></div>
 
-      {/* AI art section */}
-      <div style={{ border: "1px solid #f1f3f5", borderRadius: 10, padding: 16, marginBottom: 16, textAlign: "center" }}>
-        {cachedImg && !generating ? (
-          <div>
-            <img src={cachedImg} alt="AI generated stats art" style={{ maxWidth: "100%", borderRadius: 8, marginBottom: 12 }} />
-            {isStale && <div style={{ fontSize: 11, color: "#F08C00", marginBottom: 8 }}>任务数据已变更，可重新生成</div>}
-          </div>
-        ) : !generating ? (
-          <div style={{ padding: "32px 0", color: "#ced4da" }}>
-            <div style={{ fontSize: 36, marginBottom: 8 }}>🎨</div>
-            <div style={{ fontSize: 13 }}>用 AI 将你的任务进度生成一幅画</div>
-            <div style={{ fontSize: 11, color: "#adb5bd", marginTop: 4 }}>瓶中的花 = 已完成，散落的花苞 = 进行中</div>
-          </div>
-        ) : (
-          <div style={{ padding: "40px 0", color: "#868e96" }}>
-            <div style={{ fontSize: 13, marginBottom: 8 }}>正在生成…</div>
-            <div style={{ width: 24, height: 24, border: "3px solid #e9ecef", borderTop: "3px solid #343a40", borderRadius: "50%", margin: "0 auto", animation: "pt-pulse 0.8s linear infinite" }} />
-          </div>
-        )}
-        {error && <div style={{ fontSize: 12, color: "#E03131", marginTop: 8 }}>{error}</div>}
-        <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 12 }}>
-          {hasKey ? (
-            <button onClick={generate} disabled={generating} style={{ background: "#343a40", color: "#fff", border: "none", borderRadius: 6, padding: "8px 20px", fontSize: 13, fontWeight: 500, cursor: generating ? "wait" : "pointer", fontFamily: "inherit", opacity: generating ? 0.6 : 1 }}>{generating ? "生成中…" : cachedImg ? "重新生成" : "生成画作"}</button>
-          ) : (
-            <div style={{ fontSize: 12, color: "#868e96" }}>请先在 <button onClick={() => window.__ptOpenSettings()} style={{ background: "none", border: "none", color: "#1971c2", cursor: "pointer", fontSize: 12, fontFamily: "inherit", padding: 0, textDecoration: "underline" }}>设置</button> 中配置 Gemini API Key</div>
-          )}
-        </div>
-      </div>
+      {gardenTasks.length > 0 ? (
+        <div style={{ borderRadius: 10, overflow: "hidden", marginBottom: 16 }}>
+          <svg viewBox={`0 0 ${svgW} ${svgH}`} style={{ width: "100%", display: "block" }}>
+            <defs>
+              <linearGradient id="pt-sky" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#e3f2fd" />
+                <stop offset="100%" stopColor="#f1f8e9" />
+              </linearGradient>
+            </defs>
+            <rect width={svgW} height={svgH} fill="url(#pt-sky)" />
+            <rect x="0" y={svgH - groundH - grassH} width={svgW} height={grassH} fill="#a5d6a7" opacity="0.6" />
+            <rect x="0" y={svgH - groundH} width={svgW} height={groundH} fill="#8d6e63" opacity="0.3" />
 
-      {/* Legend */}
+            {gardenTasks.map((t, i) => {
+              const col = i % cols;
+              const row = rows - 1 - Math.floor(i / cols);
+              const cx = col * cellW + cellW / 2;
+              const baseY = svgH - groundH - grassH - row * flowerH;
+              const jitter = ((i * 7 + 3) % 5) - 2;
+
+              if (t.done) {
+                const fy = baseY - 42;
+                return (
+                  <g key={t.id + "-" + i}>
+                    <line x1={cx + jitter} y1={baseY} x2={cx + jitter} y2={fy + 9} stroke="#66bb6a" strokeWidth="2" />
+                    <ellipse cx={cx + jitter + 9} cy={baseY - 18} rx="6" ry="3" fill="#81c784" transform={`rotate(-30,${cx+jitter+9},${baseY-18})`} />
+                    {[0,60,120,180,240,300].map((a, j) => {
+                      const r = (a * Math.PI) / 180;
+                      return <ellipse key={j} cx={cx + jitter + Math.cos(r) * 8} cy={fy + Math.sin(r) * 8} rx="5.5" ry="7" fill={t._color} opacity="0.7" transform={`rotate(${a},${cx+jitter+Math.cos(r)*8},${fy+Math.sin(r)*8})`} />;
+                    })}
+                    <circle cx={cx + jitter} cy={fy} r="4" fill="#fff59d" />
+                    <title>{`${t.title || "未命名"} (${t._pName}) ✓`}</title>
+                  </g>
+                );
+              } else {
+                return (
+                  <g key={t.id + "-" + i}>
+                    <line x1={cx + jitter} y1={baseY} x2={cx + jitter} y2={baseY - 16} stroke="#a5d6a7" strokeWidth="1.5" />
+                    <ellipse cx={cx + jitter - 3} cy={baseY - 12} rx="3" ry="5" fill="#c8e6c9" transform={`rotate(-15,${cx+jitter-3},${baseY-12})`} />
+                    <ellipse cx={cx + jitter + 3} cy={baseY - 14} rx="3" ry="6" fill={t._color} opacity="0.4" transform={`rotate(10,${cx+jitter+3},${baseY-14})`} />
+                    <title>{`${t.title || "未命名"} (${t._pName})`}</title>
+                  </g>
+                );
+              }
+            })}
+          </svg>
+          <div style={{ textAlign: "center", padding: "8px 0 4px", background: "#fafafa", fontSize: 10, color: "#adb5bd" }}>🌸 盛开 = 已完成 &nbsp; 🌱 嫩芽 = 进行中</div>
+        </div>
+      ) : (
+        <div style={{ textAlign: "center", padding: "40px 0", color: "#ced4da", fontSize: 13 }}>还没有任务，苗圃空空的</div>
+      )}
+
       {legend.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {legend.map((l, i) => (
@@ -1723,16 +1702,6 @@ function SettingsPanel({ settings, onChange, onClose }) {
               <option value="calendar">日历</option>
               <option value="stats">统计</option>
             </select>
-          </div>
-          <div style={{ padding: "12px 0 0", borderTop: "1px solid #f1f3f5" }}>
-            <div style={{ fontSize: 13, fontWeight: 500, color: "#212529" }}>Gemini API Key</div>
-            <div style={{ fontSize: 11, color: "#adb5bd", marginTop: 2, marginBottom: 8 }}>用于统计页面的 AI 画作生成（<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style={{ color: "#1971c2" }}>获取 Key</a>）</div>
-            <div style={{ display: "flex", gap: 6 }}>
-              <input type="password" id="pt-gemini-input" placeholder="AIza..." defaultValue="" spellCheck="false" autoComplete="off" style={{ flex: 1, padding: "8px 10px", fontSize: 12, border: "1.5px solid #dee2e6", borderRadius: 6, outline: "none", fontFamily: "ui-monospace, monospace" }} />
-              <button onClick={() => { const v = document.getElementById("pt-gemini-input").value.trim(); if (v) { ptWriteLocalNoSync(PT_GEMINI_KEY, v); alert("已保存"); } }} className="primary" style={{ flexShrink: 0 }}>保存</button>
-              <button onClick={() => { localStorage.removeItem(PT_GEMINI_KEY); localStorage.removeItem(PT_GEMINI_IMG_KEY); localStorage.removeItem(PT_GEMINI_HASH_KEY); alert("已清除"); }} className="danger" style={{ flexShrink: 0 }}>清除</button>
-            </div>
-            {localStorage.getItem(PT_GEMINI_KEY) && <div style={{ fontSize: 11, color: "#2B8A3E", marginTop: 6 }}>已配置 ✓</div>}
           </div>
         </div>
       </div>
