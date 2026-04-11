@@ -112,12 +112,14 @@
     0% { opacity: 0.4; } 35% { opacity: 0.15; } 70%,100% { opacity: 0; }
   }
   @keyframes pt-warm-life {
-    0%,12% { opacity: 0; } 30% { opacity: 0.13; } 78% { opacity: 0.13; } 100% { opacity: 0; }
+    0%,10% { opacity: 0; } 28% { opacity: 0.25; } 75% { opacity: 0.22; } 100% { opacity: 0; }
   }
   @keyframes pt-sun-life {
     0%,18% { opacity: 0; transform: scale(0.4); } 35% { opacity: 0.9; transform: scale(1); } 80% { opacity: 0.85; } 100% { opacity: 0; }
   }
   .pt-mist { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 30%, rgba(255,255,255,0.9) 0%, transparent 70%); }
+  @keyframes pt-sparkle-pop { 0% { opacity: 0; } 35% { opacity: 0.95; } 100% { opacity: 0; } }
+  @keyframes pt-msg-in { 0% { opacity: 0; transform: translateY(12px) scale(0.92); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
 
   /* ─── Mobile (portrait) ─── */
   @media (max-width: 600px) {
@@ -1566,6 +1568,76 @@ function ProjectOverview({ projects, projectIndexMap, onToggleTask, showDoneTask
   </>);
 }
 
+// ─── Garden Messages ───
+const PT_REWARD_MSGS = [
+  // 加油
+  "做得好！继续加油 🌟","又完成一个！太棒了","每一步都算数","坚持就是胜利","你的努力不会白费",
+  "越来越接近目标了","了不起的进步","一步一个脚印","成功在于积累","今天的你很优秀",
+  "效率超高！","势如破竹","不断超越自己","今天也在发光","全力以赴的你最美",
+  "行动力满分","你在创造奇迹","未来因你而精彩","你做到了！","真的很不错",
+  "为你鼓掌 👏","继续保持！","又是高效的一天","对自己说声辛苦了","该犒劳自己了",
+  "一切都在朝好的方向发展","你正在书写自己的故事","今天份的任务，完成！","又扫清了一个障碍",
+  "完美的执行力","说到做到","认真的人最有魅力","前方的路因你而清晰","今天你是 MVP",
+  "用行动说话","困难都是纸老虎","小目标，大成就","点滴汇聚，终成大海",
+  // 苗圃
+  "又开了一朵花 🌸","苗圃越来越美了","种下努力，收获繁花","春暖花开，未来可期",
+  "花开不败，步步生花","你的花园正在盛放","每一朵花都是你的勋章","播种的汗水化作花香",
+  "苗圃里又多了一抹色彩","让梦想在苗圃里生根发芽","阳光正好，花儿正开","耕耘的季节，收获的喜悦",
+  "你的苗圃生机勃勃","花香弥漫，前路光明","绿意盎然，充满希望","每一朵花都记住了你的努力",
+  "大树是从小苗长成的","每一滴雨水都有意义","阳光总在风雨后","破茧成蝶",
+  "水到渠成","厚积薄发","静待花开","万物生长",
+  // 古诗
+  "长风破浪会有时 —— 李白","柳暗花明又一村 —— 陆游","欲穷千里目，更上一层楼 —— 王之涣",
+  "千磨万击还坚劲 —— 郑燮","会当凌绝顶，一览众山小 —— 杜甫",
+  "不经一番寒彻骨，怎得梅花扑鼻香","宝剑锋从磨砺出，梅花香自苦寒来",
+  "路漫漫其修远兮，吾将上下而求索","天生我材必有用 —— 李白","千里之行，始于足下 —— 老子",
+  "有志者事竟成","功夫不负有心人","世上无难事，只怕有心人","锲而不舍，金石可镂",
+  "绳锯木断，水滴石穿","春风得意马蹄疾 —— 孟郊","大鹏一日同风起 —— 李白",
+  "直挂云帆济沧海 —— 李白","沉舟侧畔千帆过 —— 刘禹锡","莫愁前路无知己 —— 高适",
+  "海阔凭鱼跃，天高任鸟飞","不畏浮云遮望眼 —— 王安石",
+  "老骥伏枥，志在千里 —— 曹操","天行健，君子以自强不息","博观而约取，厚积而薄发 —— 苏轼",
+  "读书破万卷，下笔如有神 —— 杜甫","问渠那得清如许，为有源头活水来",
+  "少年心事当拏云 —— 李贺","青山遮不住，毕竟东流去 —— 辛弃疾",
+  "一万年太久，只争朝夕","两岸猿声啼不住，轻舟已过万重山 —— 李白",
+  "纸上得来终觉浅，绝知此事要躬行 —— 陆游","落红不是无情物，化作春泥更护花",
+  "等闲识得东风面，万紫千红总是春","山高月小，水落石出 —— 苏轼",
+  // 可爱
+  "嘟嘟为你骄傲！","摸摸头，辛苦啦","今天也很棒哦","给自己一个拥抱",
+  "奖励自己一杯奶茶吧","你是最棒的打工人","今天的你闪闪发光 ✨","努力的样子真好看",
+  "比昨天更好了呢","小步快跑，冲冲冲","又解锁了一个成就","经验值 +100",
+  "战斗力 MAX","你简直是效率怪兽","开心！又少了一件事","任务清单在瑟瑟发抖",
+  "完成！啪的一下，很快啊","一个字：绝","太强了太强了","全村最靓的崽",
+  "苗圃因你而美丽","给你的花浇点快乐水","完成任务的感觉，爽！","请接受来自苗圃的祝贺",
+  "嘟嘟的花又开了一朵","苗圃管理员，干得漂亮","你是苗圃里最勤劳的小蜜蜂",
+  "花花看到你完成了任务很开心","给你比个心 ❤️","冲鸭！","吃颗糖奖励自己",
+  "太厉害了叭","respect！","今天也是充实的一天",
+  // 更多
+  "星光不负赶路人","生活不会辜负每一个认真的人","越努力越幸运","行而不辍，未来可期",
+  "日拱一卒，功不唐捐","念念不忘，必有回响","但行好事，莫问前程","道阻且长，行则将至",
+  "你比你想象的更厉害","今天也没有辜负时光","优秀是一种习惯","自律者自由",
+  "保持这个节奏","你正在变得更好","完美不重要，完成才重要","慢慢来，比较快",
+  "不积跬步，无以至千里","每一次完成都是一次成长","回头看看，你已经走了很远",
+  "把不可能变成可能","坚持的力量，超乎想象",
+  // English
+  "Keep going! You got this!","One step at a time","Progress, not perfection","You're crushing it!",
+  "Well done!","Level up!","Achievement unlocked 🏆","Making it happen!","That's the spirit!",
+  "Done is better than perfect","Another one down!","Onwards and upwards!",
+  // 研究相关
+  "离发 paper 又近了一步","科研路上，每步都是探索","研究进展 ++","又一个 milestone",
+  "学术之路，砥砺前行","探索未知的你，很酷",
+];
+
+const PT_FREE_MSGS = [
+  "休息一下","放松心情","深呼吸","享受此刻","阳光真好","微风拂面","花儿很美",
+  "慢下来也没关系","喝杯水吧","看看窗外","伸个懒腰","嘟嘟陪着你","苗圃很安静",
+  "花在生长","时间在流淌","岁月静好","一切都好","今天也要开心","给自己一个微笑",
+  "活在当下","风轻云淡","万物生长","鸟语花香","春风十里","清风明月","绿树成荫",
+  "月明星稀","水天一色","山清水秀","星辰大海","诗和远方","面朝大海","春暖花开",
+  "云淡风轻","花开花落，顺其自然","世界很大，慢慢来","听听风的声音","看看云的形状",
+  "今天的天空很蓝","给花儿浇浇水","阳光洒满苗圃","嘟嘟说：你辛苦啦","静静地，挺好",
+  "发呆也是一种休息","什么都不想也可以","就这样待一会儿","时光正好","浮生半日闲",
+];
+
 // ─── Stats View (Interactive SVG Vine Garden) ───
 function StatsView({ projects, projectIndexMap }) {
   const stats = useMemo(() => {
@@ -1577,21 +1649,25 @@ function StatsView({ projects, projectIndexMap }) {
   const [waterActive, setWaterActive] = useState(false);
   const [sunActive, setSunActive] = useState(false);
   const [sparkle, setSparkle] = useState(false);
+  const [message, setMessage] = useState("");
   const [funMode, setFunMode] = useState(true);
   const [charges, setCharges] = useState(stats.done);
   useEffect(() => { setCharges(stats.done); }, [stats.done]);
 
   const busy = waterActive || sunActive;
   const canUse = !funMode || charges > 0;
+  const dur = 4500;
   const triggerEffect = (type) => {
     if (!canUse || busy) return;
-    const isFun = funMode;
-    if (isFun) setCharges(c => c - 1);
-    const dur = isFun ? 5500 : 3800;
+    if (funMode) setCharges(c => c - 1);
     if (type === "water") setWaterActive(true);
     else setSunActive(true);
-    if (isFun) setTimeout(() => setSparkle(true), dur - 1200);
-    setTimeout(() => { setWaterActive(false); setSunActive(false); setSparkle(false); }, dur);
+    setTimeout(() => {
+      const pool = funMode ? PT_REWARD_MSGS : PT_FREE_MSGS;
+      setMessage(pool[Math.floor(Math.random() * pool.length)]);
+      setSparkle(true);
+    }, dur - 1800);
+    setTimeout(() => { setWaterActive(false); setSunActive(false); setSparkle(false); setMessage(""); }, dur);
   };
 
   const containerRef = useRef(null);
@@ -1617,7 +1693,7 @@ function StatsView({ projects, projectIndexMap }) {
 
   const padL = 10, padR = 10, svgW = cw;
   const minSpacing = 28, maxSpacing = 48;
-  const labelH = 22, flowerAbove = 44, vineBelow = 14, rowGap = 14;
+  const labelH = 22, flowerAbove = 48, vineBelow = 16, rowGap = 16;
 
   const rowLayouts = vineData.map(proj => {
     const usableW = svgW - padL - padR;
@@ -1634,9 +1710,8 @@ function StatsView({ projects, projectIndexMap }) {
   const vinePathD = (y0, w, seed) => { const pts = []; for (let x = 0; x <= w; x += 3) pts.push(`${x},${y0 + Math.sin(x * 0.04 + seed) * 4}`); return "M " + pts.join(" L "); };
   const vineYAt = (x, y0, seed) => y0 + Math.sin(x * 0.04 + seed) * 4;
 
-  const rainCount = funMode ? 40 : 22;
-  const rainDur = funMode ? "5.5s" : "3.8s";
-  const sunDur = funMode ? "5.5s" : "3.8s";
+  const rainCount = 35;
+  const animDur = "4.5s";
 
   return (
     <div ref={containerRef} style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "20px 24px", marginBottom: 16 }}>
@@ -1663,7 +1738,7 @@ function StatsView({ projects, projectIndexMap }) {
             <rect width={svgW} height={svgH} fill="url(#pt-sky)" rx="10" />
 
             {/* Warm sunshine overlay in SVG */}
-            {sunActive && <rect width={svgW} height={svgH} fill="#fff3e0" rx="10" style={{ animation: `pt-warm-life ${sunDur} ease forwards` }} />}
+            {sunActive && <rect width={svgW} height={svgH} fill="#ffe0b2" rx="10" style={{ animation: `pt-warm-life ${animDur} ease forwards` }} />}
 
             {vineData.map((proj, pi) => {
               const layout = rowLayouts[pi];
@@ -1700,7 +1775,7 @@ function StatsView({ projects, projectIndexMap }) {
                           const ty = vineYAt(tx, vy, lineSeed);
                           const jitter = (((lineStart + ti) * 7 + pi * 3) % 5) - 2;
                           const swayDur = `${2.5 + ((lineStart + ti) % 4) * 0.4}s`;
-                          const swayAmt = 2 + ((lineStart + ti) % 3);
+                          const swayAmt = 5 + ((lineStart + ti) % 4);
 
                           if (t.done) {
                             const fy = ty - 28;
@@ -1714,10 +1789,9 @@ function StatsView({ projects, projectIndexMap }) {
                                   return <ellipse key={j} cx={tx + jitter + Math.cos(r) * 5.5} cy={fy + Math.sin(r) * 5.5} rx="3.5" ry="4.5" fill={t._color} opacity="0.7" transform={`rotate(${a},${tx+jitter+Math.cos(r)*5.5},${fy+Math.sin(r)*5.5})`} />;
                                 })}
                                 <circle cx={tx + jitter} cy={fy} r="2.5" fill="#fff59d" opacity="0.9" />
-                                {sparkle && <circle cx={tx + jitter} cy={fy} fill="#fff" fillOpacity="0">
-                                  <animate attributeName="r" values="2;10;2" dur="0.8s" fill="freeze" />
-                                  <animate attributeName="fill-opacity" values="0;0.85;0" dur="0.8s" fill="freeze" />
-                                </circle>}
+                                {sparkle && [[-5,-5],[5,-4],[0,7],[-4,4],[6,2]].map(([dx,dy],si) =>
+                                  <circle key={si} cx={tx+jitter+dx} cy={fy+dy} r="3" fill="#fffde7" opacity="0" style={{ animation: `pt-sparkle-pop 0.7s ease ${si*0.08}s forwards` }} />
+                                )}
                                 <title>{`${t.title || "未命名"} ✓`}</title>
                               </g>
                             );
@@ -1746,8 +1820,8 @@ function StatsView({ projects, projectIndexMap }) {
 
           {/* Rain: cloud + drops */}
           {waterActive && <div className="pt-garden-overlay">
-            <div className="pt-cloud" style={{ animation: `pt-cloud-life ${rainDur} ease forwards` }} />
-            <div style={{ position: "absolute", inset: 0, animation: `pt-rain-life ${rainDur} ease forwards` }}>
+            <div className="pt-cloud" style={{ animation: `pt-cloud-life ${animDur} ease forwards` }} />
+            <div style={{ position: "absolute", inset: 0, animation: `pt-rain-life ${animDur} ease forwards` }}>
               {Array.from({ length: rainCount }).map((_, i) => (
                 <div key={i} className="pt-rain-line" style={{
                   left: `${2 + ((i * 31 + i * i * 3) % 96)}%`,
@@ -1766,8 +1840,13 @@ function StatsView({ projects, projectIndexMap }) {
 
           {/* Sunshine: mist parts + warm glow + soft sun */}
           {sunActive && <div className="pt-garden-overlay">
-            <div className="pt-mist" style={{ animation: `pt-mist-life ${sunDur} ease forwards` }} />
-            <div style={{ position: "absolute", top: 8, right: 12, width: 50, height: 50, borderRadius: "50%", background: "radial-gradient(circle, rgba(255,238,88,0.7) 0%, rgba(255,183,77,0.3) 50%, transparent 75%)", animation: `pt-sun-life ${sunDur} ease forwards` }} />
+            <div className="pt-mist" style={{ animation: `pt-mist-life ${animDur} ease forwards` }} />
+            <div style={{ position: "absolute", top: 8, right: 12, width: 60, height: 60, borderRadius: "50%", background: "radial-gradient(circle, rgba(255,238,88,0.8) 0%, rgba(255,183,77,0.4) 50%, transparent 75%)", animation: `pt-sun-life ${animDur} ease forwards` }} />
+          </div>}
+
+          {/* Motivational message */}
+          {message && <div className="pt-garden-overlay" style={{ display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
+            <div style={{ background: "rgba(255,255,255,0.93)", borderRadius: 12, padding: "14px 28px", boxShadow: "0 4px 24px rgba(0,0,0,0.1)", animation: "pt-msg-in 0.5s ease", fontSize: 15, fontWeight: 500, color: "#343a40", textAlign: "center", maxWidth: "85%", lineHeight: 1.5 }}>{message}</div>
           </div>}
 
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", background: "#fafafa", fontSize: 10 }}>
