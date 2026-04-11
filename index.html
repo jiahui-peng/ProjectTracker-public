@@ -1844,7 +1844,7 @@ function App() {
       ) : view === "list" ? (<>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", gap: 4 }}>
-            {[["detail", "详细"], ["overview", "全局"]].map(([k, l]) => (
+            {[["detail", "详细"], ["overview", "简略"]].map(([k, l]) => (
               <button key={k} onClick={() => setListMode(k)} style={{ background: listMode === k ? "#343a40" : "transparent", color: listMode === k ? "#fff" : "#868e96", border: "none", borderRadius: 5, padding: "5px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", transition: "all 0.15s", fontFamily: "inherit" }}>{l}</button>
             ))}
           </div>
