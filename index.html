@@ -83,6 +83,16 @@
   .pt-device-loading { text-align: center; padding: 30px; color: #868e96; font-size: 13px; }
   .pt-device-empty { text-align: center; padding: 24px; color: #868e96; font-size: 13px; }
 
+  /* ─── Garden animations ─── */
+  @keyframes pt-drop { 0% { transform: translateY(0); opacity: 0.85; } 100% { transform: translateY(min(60vh,400px)); opacity: 0; } }
+  @keyframes pt-sun-ring { 0% { transform: scale(0); opacity: 0; } 15% { opacity: 0.7; } 100% { transform: scale(4); opacity: 0; } }
+  @keyframes pt-warm { 0%,100% { opacity: 0; } 25%,75% { opacity: 0.12; } }
+  @keyframes pt-splash { 0% { transform: scale(0); opacity: 0.6; } 100% { transform: scale(1); opacity: 0; } }
+  .pt-drop { position: absolute; width: 4px; height: 7px; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; background: #64b5f6; animation: pt-drop 2s ease-in forwards; pointer-events: none; }
+  .pt-sun-ring { position: absolute; border-radius: 50%; border: 2px solid #ffb74d; animation: pt-sun-ring 2.5s ease-out forwards; pointer-events: none; }
+  .pt-garden-wrap { position: relative; border-radius: 10px; overflow: hidden; margin-bottom: 12px; }
+  .pt-garden-overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: 10px; }
+
   /* ─── Mobile (portrait) ─── */
   @media (max-width: 600px) {
     #pt-auth-bar { top: 18px; right: 10px; }
@@ -1530,13 +1540,23 @@ function ProjectOverview({ projects, projectIndexMap, onToggleTask, showDoneTask
   </>);
 }
 
-// ─── Stats View (SVG Vine Garden) ───
+// ─── Stats View (Interactive SVG Vine Garden) ───
 function StatsView({ projects, projectIndexMap }) {
   const stats = useMemo(() => {
     let total = 0, done = 0, overdue = 0;
     projects.forEach(p => p.tasks.forEach(t => { total++; if (t.done) done++; else if (isOverdue(t.dueDate)) overdue++; }));
     return { total, done, overdue, rate: total > 0 ? Math.round((done / total) * 100) : 0 };
   }, [projects]);
+
+  const [waterActive, setWaterActive] = useState(false);
+  const [sunActive, setSunActive] = useState(false);
+  const [funMode, setFunMode] = useState(true);
+  const [charges, setCharges] = useState(stats.done);
+  useEffect(() => { setCharges(stats.done); }, [stats.done]);
+
+  const canUse = !funMode || charges > 0;
+  const doWater = () => { if (!canUse || waterActive) return; if (funMode) setCharges(c => c - 1); setWaterActive(true); setTimeout(() => setWaterActive(false), 2800); };
+  const doSun = () => { if (!canUse || sunActive) return; if (funMode) setCharges(c => c - 1); setSunActive(true); setTimeout(() => setSunActive(false), 3000); };
 
   const containerRef = useRef(null);
   const [cw, setCw] = useState(700);
@@ -1554,24 +1574,16 @@ function StatsView({ projects, projectIndexMap }) {
       const pIdx = projectIndexMap[p.id] ?? i;
       const pHue = projectHueOf(p, pIdx);
       const pColor = getProjectColor(pHue);
-      const tasks = p.tasks.map((t, ti) => ({
-        ...t, _color: resolveTaskColor(t, pHue, ti)
-      }));
+      const tasks = p.tasks.map((t, ti) => ({ ...t, _color: resolveTaskColor(t, pHue, ti) }));
       const done = tasks.filter(t => t.done).length;
       return { id: p.id, name: p.name || "未命名", pColor, pHue, tasks, done, total: tasks.length };
     });
   }, [projects, projectIndexMap]);
 
-  // Layout constants
-  const padL = 10, padR = 10;
-  const svgW = cw;
-  const minSpacing = 28, maxSpacing = 52;
-  const labelH = 38; // space for project name + stats above vine
-  const flowerAbove = 44; // space flowers need above vine
-  const vineBelow = 12; // space below vine
-  const rowGap = 10;
+  const padL = 10, padR = 10, svgW = cw;
+  const minSpacing = 28, maxSpacing = 48;
+  const labelH = 22, flowerAbove = 34, vineBelow = 10, rowGap = 10;
 
-  // Compute per-project row heights (may need multiple lines if many tasks)
   const rowLayouts = vineData.map(proj => {
     const usableW = svgW - padL - padR;
     const maxPerLine = Math.max(1, Math.floor(usableW / minSpacing));
@@ -1584,18 +1596,21 @@ function StatsView({ projects, projectIndexMap }) {
   });
   const svgH = rowLayouts.reduce((s, r) => s + r.rowH, 0) + 10 || 80;
 
-  // Generate a wavy vine path
-  const vinePathD = (y0, w, seed) => {
-    const pts = [];
-    const amp = 4, freq = 0.04;
-    for (let x = 0; x <= w; x += 3) {
-      pts.push(`${x},${y0 + Math.sin(x * freq + seed) * amp}`);
-    }
-    return "M " + pts.join(" L ");
-  };
-
-  // Get vine Y at a given x
+  const vinePathD = (y0, w, seed) => { const pts = []; for (let x = 0; x <= w; x += 3) pts.push(`${x},${y0 + Math.sin(x * 0.04 + seed) * 4}`); return "M " + pts.join(" L "); };
   const vineYAt = (x, y0, seed) => y0 + Math.sin(x * 0.04 + seed) * 4;
+
+  // Water drops data (random positions, generated once per activation)
+  const drops = useMemo(() => Array.from({ length: 25 }, (_, i) => ({
+    left: `${3 + ((i * 37 + i * i * 3) % 94)}%`,
+    delay: `${(i * 0.11) % 1.8}s`,
+    size: 3 + (i % 3),
+  })), []);
+
+  // Sun rings
+  const rings = useMemo(() => Array.from({ length: 5 }, (_, i) => ({
+    delay: `${i * 0.4}s`,
+    size: 30 + i * 10,
+  })), []);
 
   return (
     <div ref={containerRef} style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "20px 24px", marginBottom: 16 }}>
@@ -1611,7 +1626,7 @@ function StatsView({ projects, projectIndexMap }) {
       <div style={{ marginBottom: 20 }}><ProgressBar value={stats.rate} height={6} /></div>
 
       {vineData.length > 0 ? (
-        <div style={{ borderRadius: 10, overflow: "hidden", marginBottom: 12 }}>
+        <div className="pt-garden-wrap">
           <svg viewBox={`0 0 ${svgW} ${svgH}`} style={{ width: "100%", display: "block" }}>
             <defs>
               <linearGradient id="pt-sky" x1="0" y1="0" x2="0" y2="1">
@@ -1621,6 +1636,11 @@ function StatsView({ projects, projectIndexMap }) {
             </defs>
             <rect width={svgW} height={svgH} fill="url(#pt-sky)" rx="10" />
 
+            {/* Warm sunshine overlay */}
+            {sunActive && <rect width={svgW} height={svgH} fill="#fff8e1" opacity="0.18" rx="10">
+              <animate attributeName="opacity" values="0;0.18;0.18;0" dur="3s" fill="freeze" />
+            </rect>}
+
             {vineData.map((proj, pi) => {
               const layout = rowLayouts[pi];
               const baseY = rowLayouts.slice(0, pi).reduce((s, r) => s + r.rowH, 0);
@@ -1628,11 +1648,10 @@ function StatsView({ projects, projectIndexMap }) {
 
               return (
                 <g key={proj.id}>
-                  {/* Project name + stats */}
-                  <text x={padL} y={baseY + 16} fontSize="12" fontWeight="600" fill="#495057" fontFamily="'DM Sans','Noto Sans SC',sans-serif">{proj.name}</text>
-                  <text x={padL} y={baseY + 30} fontSize="10" fill="#adb5bd" fontFamily="'DM Sans','Noto Sans SC',sans-serif">{proj.done}/{proj.total} 完成</text>
+                  <text x={padL} y={baseY + 14} fontSize="11" fontWeight="600" fill="#495057" fontFamily="'DM Sans','Noto Sans SC',sans-serif">
+                    {proj.name} <tspan fill="#adb5bd" fontWeight="400" fontSize="10">{proj.done}/{proj.total} 完成</tspan>
+                  </text>
 
-                  {/* Render a vine line per row of tasks */}
                   {Array.from({ length: layout.lines }).map((_, lineIdx) => {
                     const vy = baseY + labelH + lineIdx * layout.lineH + flowerAbove;
                     const lineStart = lineIdx * layout.perLine;
@@ -1642,44 +1661,45 @@ function StatsView({ projects, projectIndexMap }) {
 
                     return (
                       <g key={lineIdx}>
-                        {/* Vine */}
-                        <path d={vinePathD(vy, Math.min(vineW, svgW - padR), lineSeed)} stroke="#8d6e63" strokeWidth="2.5" fill="none" opacity="0.45" strokeLinecap="round" />
+                        <path d={vinePathD(vy, Math.min(vineW, svgW - padR), lineSeed)} stroke="#8d6e63" strokeWidth="2" fill="none" opacity="0.4" strokeLinecap="round" />
 
-                        {/* Leaves */}
                         {Array.from({ length: Math.max(2, Math.floor(vineW / 90)) }).map((_, li) => {
                           const lx = padL + 30 + li * 75 + (li % 2) * 15;
                           if (lx > vineW) return null;
                           const ly = vineYAt(lx, vy, lineSeed);
                           const side = li % 2 ? -1 : 1;
-                          return <ellipse key={li} cx={lx + side * 5} cy={ly - 4 * side} rx="4" ry="7" fill="#a5d6a7" opacity="0.35" transform={`rotate(${side * 35},${lx+side*5},${ly-4*side})`} />;
+                          return <ellipse key={li} cx={lx + side * 4} cy={ly - 3 * side} rx="3" ry="6" fill="#a5d6a7" opacity="0.3" transform={`rotate(${side * 35},${lx+side*4},${ly-3*side})`} />;
                         })}
 
-                        {/* Tasks */}
                         {lineTasks.map((t, ti) => {
                           const tx = padL + (ti + 0.5) * layout.spacing;
                           const ty = vineYAt(tx, vy, lineSeed);
                           const jitter = (((lineStart + ti) * 7 + pi * 3) % 5) - 2;
+                          const swayDur = `${2.5 + ((lineStart + ti) % 4) * 0.4}s`;
+                          const swayAmt = 2 + ((lineStart + ti) % 3);
 
                           if (t.done) {
-                            const fy = ty - 36;
+                            const fy = ty - 28;
                             return (
                               <g key={t.id}>
-                                <line x1={tx + jitter} y1={ty - 2} x2={tx + jitter} y2={fy + 8} stroke="#66bb6a" strokeWidth="1.5" />
-                                <ellipse cx={tx + jitter + 7} cy={ty - 14} rx="5" ry="2.5" fill="#81c784" opacity="0.6" transform={`rotate(-30,${tx+jitter+7},${ty-14})`} />
+                                <animateTransform attributeName="transform" type="rotate" values={`-${swayAmt} ${tx+jitter} ${ty};${swayAmt} ${tx+jitter} ${ty};-${swayAmt} ${tx+jitter} ${ty}`} dur={swayDur} repeatCount="indefinite" />
+                                <line x1={tx + jitter} y1={ty - 2} x2={tx + jitter} y2={fy + 6} stroke="#66bb6a" strokeWidth="1.2" />
+                                <ellipse cx={tx + jitter + 5} cy={ty - 10} rx="3.5" ry="1.8" fill="#81c784" opacity="0.5" transform={`rotate(-30,${tx+jitter+5},${ty-10})`} />
                                 {[0,60,120,180,240,300].map((a, j) => {
                                   const r = (a * Math.PI) / 180;
-                                  return <ellipse key={j} cx={tx + jitter + Math.cos(r) * 7} cy={fy + Math.sin(r) * 7} rx="4.5" ry="6" fill={t._color} opacity="0.7" transform={`rotate(${a},${tx+jitter+Math.cos(r)*7},${fy+Math.sin(r)*7})`} />;
+                                  return <ellipse key={j} cx={tx + jitter + Math.cos(r) * 5.5} cy={fy + Math.sin(r) * 5.5} rx="3.5" ry="4.5" fill={t._color} opacity="0.7" transform={`rotate(${a},${tx+jitter+Math.cos(r)*5.5},${fy+Math.sin(r)*5.5})`} />;
                                 })}
-                                <circle cx={tx + jitter} cy={fy} r="3.5" fill="#fff59d" opacity="0.9" />
+                                <circle cx={tx + jitter} cy={fy} r="2.5" fill="#fff59d" opacity="0.9" />
                                 <title>{`${t.title || "未命名"} ✓`}</title>
                               </g>
                             );
                           } else {
                             return (
                               <g key={t.id}>
-                                <line x1={tx + jitter} y1={ty - 2} x2={tx + jitter} y2={ty - 14} stroke="#a5d6a7" strokeWidth="1.2" />
-                                <ellipse cx={tx + jitter - 2} cy={ty - 12} rx="2.5" ry="4.5" fill="#c8e6c9" transform={`rotate(-12,${tx+jitter-2},${ty-12})`} />
-                                <ellipse cx={tx + jitter + 2} cy={ty - 15} rx="2.5" ry="5" fill={t._color} opacity="0.4" transform={`rotate(10,${tx+jitter+2},${ty-15})`} />
+                                <animateTransform attributeName="transform" type="rotate" values={`-1 ${tx+jitter} ${ty};1 ${tx+jitter} ${ty};-1 ${tx+jitter} ${ty}`} dur={swayDur} repeatCount="indefinite" />
+                                <line x1={tx + jitter} y1={ty - 2} x2={tx + jitter} y2={ty - 10} stroke="#a5d6a7" strokeWidth="1" />
+                                <ellipse cx={tx + jitter - 2} cy={ty - 9} rx="2" ry="3.5" fill="#c8e6c9" transform={`rotate(-12,${tx+jitter-2},${ty-9})`} />
+                                <ellipse cx={tx + jitter + 2} cy={ty - 12} rx="2" ry="4" fill={t._color} opacity="0.4" transform={`rotate(10,${tx+jitter+2},${ty-12})`} />
                                 <title>{`${t.title || "未命名"}`}</title>
                               </g>
                             );
@@ -1689,15 +1709,37 @@ function StatsView({ projects, projectIndexMap }) {
                     );
                   })}
 
-                  {proj.tasks.length === 0 && <text x={padL + 20} y={baseY + labelH + 20} fontSize="10" fill="#ced4da" fontFamily="'DM Sans','Noto Sans SC',sans-serif">暂无任务</text>}
-
-                  {/* Separator */}
+                  {proj.tasks.length === 0 && <text x={padL + 20} y={baseY + labelH + 16} fontSize="10" fill="#ced4da" fontFamily="'DM Sans','Noto Sans SC',sans-serif">暂无任务</text>}
                   {pi < vineData.length - 1 && <line x1={padL} y1={baseY + layout.rowH - 6} x2={svgW - padR} y2={baseY + layout.rowH - 6} stroke="#e9ecef" strokeWidth="0.5" />}
                 </g>
               );
             })}
           </svg>
-          <div style={{ textAlign: "center", padding: "8px 0 4px", background: "#fafafa", fontSize: 10, color: "#adb5bd" }}>🌸 盛开 = 已完成 &nbsp; 🌱 嫩芽 = 进行中</div>
+
+          {/* Water drops overlay */}
+          {waterActive && <div className="pt-garden-overlay">
+            {drops.map((d, i) => <div key={i} className="pt-drop" style={{ left: d.left, top: "-2%", width: d.size, height: d.size * 1.6, animationDelay: d.delay }} />)}
+          </div>}
+
+          {/* Sunshine overlay */}
+          {sunActive && <div className="pt-garden-overlay" style={{ display: "flex", alignItems: "flex-start", justifyContent: "flex-end" }}>
+            <div style={{ position: "relative", width: 40, height: 40, marginTop: 10, marginRight: 10 }}>
+              <div style={{ width: 28, height: 28, borderRadius: "50%", background: "radial-gradient(circle, #ffee58 30%, #ffb74d 100%)", position: "absolute", top: 6, left: 6, boxShadow: "0 0 20px rgba(255,183,77,0.5)" }}>
+                <animate attributeName="opacity" values="0;1" dur="0.4s" fill="freeze" />
+              </div>
+              {rings.map((r, i) => <div key={i} className="pt-sun-ring" style={{ width: r.size, height: r.size, top: 20 - r.size / 2, left: 20 - r.size / 2, position: "absolute", animationDelay: r.delay }} />)}
+            </div>
+          </div>}
+
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", background: "#fafafa", fontSize: 10 }}>
+            <span style={{ color: "#adb5bd" }}>🌸 盛开 = 已完成 &nbsp; 🌱 嫩芽 = 进行中</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {funMode && <span style={{ color: charges > 0 ? "#2B8A3E" : "#ced4da", fontWeight: 600, fontSize: 11 }}>✨{charges}</span>}
+              <button onClick={doWater} disabled={!canUse || waterActive} style={{ background: canUse && !waterActive ? "#e3f2fd" : "#f5f5f5", border: "none", borderRadius: 4, padding: "3px 8px", cursor: canUse && !waterActive ? "pointer" : "default", fontSize: 11, color: canUse ? "#1976d2" : "#ced4da", fontFamily: "inherit" }}>💧 浇水</button>
+              <button onClick={doSun} disabled={!canUse || sunActive} style={{ background: canUse && !sunActive ? "#fff8e1" : "#f5f5f5", border: "none", borderRadius: 4, padding: "3px 8px", cursor: canUse && !sunActive ? "pointer" : "default", fontSize: 11, color: canUse ? "#f57f17" : "#ced4da", fontFamily: "inherit" }}>☀️ 阳光</button>
+              <button onClick={() => { setFunMode(!funMode); if (funMode) setCharges(stats.done); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 10, color: "#adb5bd", fontFamily: "inherit", padding: "3px 4px" }}>{funMode ? "🎮" : "♾️"}</button>
+            </div>
+          </div>
         </div>
       ) : (
         <div style={{ textAlign: "center", padding: "40px 0", color: "#ced4da", fontSize: 13 }}>还没有任务，苗圃空空的</div>
