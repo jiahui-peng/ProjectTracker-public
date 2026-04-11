@@ -1550,11 +1550,26 @@ function StatsView({ projects, projectIndexMap }) {
   }, [projects, projectIndexMap]);
 
   // Layout constants
-  const rowH = 105;
-  const vineBaseY = 72;
   const padL = 10, padR = 10;
   const svgW = cw;
-  const svgH = vineData.length > 0 ? vineData.length * rowH + 10 : 80;
+  const minSpacing = 28, maxSpacing = 52;
+  const labelH = 38; // space for project name + stats above vine
+  const flowerAbove = 44; // space flowers need above vine
+  const vineBelow = 12; // space below vine
+  const rowGap = 10;
+
+  // Compute per-project row heights (may need multiple lines if many tasks)
+  const rowLayouts = vineData.map(proj => {
+    const usableW = svgW - padL - padR;
+    const maxPerLine = Math.max(1, Math.floor(usableW / minSpacing));
+    const lines = Math.ceil(proj.tasks.length / maxPerLine) || 1;
+    const perLine = proj.tasks.length > 0 ? Math.min(maxPerLine, proj.tasks.length) : 0;
+    const spacing = perLine > 0 ? Math.min(maxSpacing, usableW / perLine) : maxSpacing;
+    const lineH = flowerAbove + vineBelow;
+    const rowH = labelH + lines * lineH + rowGap;
+    return { lines, perLine, spacing, rowH, lineH };
+  });
+  const svgH = rowLayouts.reduce((s, r) => s + r.rowH, 0) + 10 || 80;
 
   // Generate a wavy vine path
   const vinePathD = (y0, w, seed) => {
@@ -1594,13 +1609,9 @@ function StatsView({ projects, projectIndexMap }) {
             <rect width={svgW} height={svgH} fill="url(#pt-sky)" rx="10" />
 
             {vineData.map((proj, pi) => {
-              const baseY = pi * rowH;
-              const vy = baseY + vineBaseY;
+              const layout = rowLayouts[pi];
+              const baseY = rowLayouts.slice(0, pi).reduce((s, r) => s + r.rowH, 0);
               const seed = pi * 2.3;
-              const n = proj.tasks.length;
-              const usableW = svgW - padL - padR;
-              const spacing = n > 0 ? Math.min(52, usableW / n) : 52;
-              const vineW = n > 0 ? padL + n * spacing + 10 : svgW * 0.6;
 
               return (
                 <g key={proj.id}>
@@ -1608,58 +1619,67 @@ function StatsView({ projects, projectIndexMap }) {
                   <text x={padL} y={baseY + 16} fontSize="12" fontWeight="600" fill="#495057" fontFamily="'DM Sans','Noto Sans SC',sans-serif">{proj.name}</text>
                   <text x={padL} y={baseY + 30} fontSize="10" fill="#adb5bd" fontFamily="'DM Sans','Noto Sans SC',sans-serif">{proj.done}/{proj.total} 完成</text>
 
-                  {/* Vine */}
-                  <path d={vinePathD(vy, Math.min(vineW, svgW - padR), seed)} stroke="#8d6e63" strokeWidth="2.5" fill="none" opacity="0.45" strokeLinecap="round" />
+                  {/* Render a vine line per row of tasks */}
+                  {Array.from({ length: layout.lines }).map((_, lineIdx) => {
+                    const vy = baseY + labelH + lineIdx * layout.lineH + flowerAbove;
+                    const lineStart = lineIdx * layout.perLine;
+                    const lineTasks = proj.tasks.slice(lineStart, lineStart + layout.perLine);
+                    const vineW = lineTasks.length > 0 ? padL + lineTasks.length * layout.spacing + 10 : svgW * 0.6;
+                    const lineSeed = seed + lineIdx * 1.7;
 
-                  {/* Small leaves along vine */}
-                  {Array.from({ length: Math.max(3, Math.floor(vineW / 80)) }).map((_, li) => {
-                    const lx = padL + 30 + li * 70 + (li % 2) * 15;
-                    if (lx > vineW) return null;
-                    const ly = vineYAt(lx, vy, seed);
-                    const side = li % 2 ? -1 : 1;
-                    return <ellipse key={li} cx={lx + side * 5} cy={ly - 4 * side} rx="4" ry="7" fill="#a5d6a7" opacity="0.35" transform={`rotate(${side * 35},${lx+side*5},${ly-4*side})`} />;
+                    return (
+                      <g key={lineIdx}>
+                        {/* Vine */}
+                        <path d={vinePathD(vy, Math.min(vineW, svgW - padR), lineSeed)} stroke="#8d6e63" strokeWidth="2.5" fill="none" opacity="0.45" strokeLinecap="round" />
+
+                        {/* Leaves */}
+                        {Array.from({ length: Math.max(2, Math.floor(vineW / 90)) }).map((_, li) => {
+                          const lx = padL + 30 + li * 75 + (li % 2) * 15;
+                          if (lx > vineW) return null;
+                          const ly = vineYAt(lx, vy, lineSeed);
+                          const side = li % 2 ? -1 : 1;
+                          return <ellipse key={li} cx={lx + side * 5} cy={ly - 4 * side} rx="4" ry="7" fill="#a5d6a7" opacity="0.35" transform={`rotate(${side * 35},${lx+side*5},${ly-4*side})`} />;
+                        })}
+
+                        {/* Tasks */}
+                        {lineTasks.map((t, ti) => {
+                          const tx = padL + (ti + 0.5) * layout.spacing;
+                          const ty = vineYAt(tx, vy, lineSeed);
+                          const jitter = (((lineStart + ti) * 7 + pi * 3) % 5) - 2;
+
+                          if (t.done) {
+                            const fy = ty - 36;
+                            return (
+                              <g key={t.id}>
+                                <line x1={tx + jitter} y1={ty - 2} x2={tx + jitter} y2={fy + 8} stroke="#66bb6a" strokeWidth="1.5" />
+                                <ellipse cx={tx + jitter + 7} cy={ty - 14} rx="5" ry="2.5" fill="#81c784" opacity="0.6" transform={`rotate(-30,${tx+jitter+7},${ty-14})`} />
+                                {[0,60,120,180,240,300].map((a, j) => {
+                                  const r = (a * Math.PI) / 180;
+                                  return <ellipse key={j} cx={tx + jitter + Math.cos(r) * 7} cy={fy + Math.sin(r) * 7} rx="4.5" ry="6" fill={t._color} opacity="0.7" transform={`rotate(${a},${tx+jitter+Math.cos(r)*7},${fy+Math.sin(r)*7})`} />;
+                                })}
+                                <circle cx={tx + jitter} cy={fy} r="3.5" fill="#fff59d" opacity="0.9" />
+                                <title>{`${t.title || "未命名"} ✓`}</title>
+                              </g>
+                            );
+                          } else {
+                            return (
+                              <g key={t.id}>
+                                <line x1={tx + jitter} y1={ty - 2} x2={tx + jitter} y2={ty - 14} stroke="#a5d6a7" strokeWidth="1.2" />
+                                <ellipse cx={tx + jitter - 2} cy={ty - 12} rx="2.5" ry="4.5" fill="#c8e6c9" transform={`rotate(-12,${tx+jitter-2},${ty-12})`} />
+                                <ellipse cx={tx + jitter + 2} cy={ty - 15} rx="2.5" ry="5" fill={t._color} opacity="0.4" transform={`rotate(10,${tx+jitter+2},${ty-15})`} />
+                                <title>{`${t.title || "未命名"}`}</title>
+                              </g>
+                            );
+                          }
+                        })}
+                      </g>
+                    );
                   })}
 
-                  {/* Tasks as flowers/sprouts */}
-                  {proj.tasks.map((t, ti) => {
-                    const tx = padL + (ti + 0.5) * spacing;
-                    const ty = vineYAt(tx, vy, seed);
-                    const jitter = ((ti * 7 + pi * 3) % 5) - 2;
-
-                    if (t.done) {
-                      const fy = ty - 36;
-                      return (
-                        <g key={t.id}>
-                          {/* Stem */}
-                          <line x1={tx + jitter} y1={ty - 2} x2={tx + jitter} y2={fy + 8} stroke="#66bb6a" strokeWidth="1.5" />
-                          {/* Leaf on stem */}
-                          <ellipse cx={tx + jitter + 7} cy={ty - 14} rx="5" ry="2.5" fill="#81c784" opacity="0.6" transform={`rotate(-30,${tx+jitter+7},${ty-14})`} />
-                          {/* Petals */}
-                          {[0,60,120,180,240,300].map((a, j) => {
-                            const r = (a * Math.PI) / 180;
-                            return <ellipse key={j} cx={tx + jitter + Math.cos(r) * 7} cy={fy + Math.sin(r) * 7} rx="4.5" ry="6" fill={t._color} opacity="0.7" transform={`rotate(${a},${tx+jitter+Math.cos(r)*7},${fy+Math.sin(r)*7})`} />;
-                          })}
-                          {/* Center */}
-                          <circle cx={tx + jitter} cy={fy} r="3.5" fill="#fff59d" opacity="0.9" />
-                          <title>{`${t.title || "未命名"} ✓`}</title>
-                        </g>
-                      );
-                    } else {
-                      return (
-                        <g key={t.id}>
-                          <line x1={tx + jitter} y1={ty - 2} x2={tx + jitter} y2={ty - 14} stroke="#a5d6a7" strokeWidth="1.2" />
-                          <ellipse cx={tx + jitter - 2} cy={ty - 12} rx="2.5" ry="4.5" fill="#c8e6c9" transform={`rotate(-12,${tx+jitter-2},${ty-12})`} />
-                          <ellipse cx={tx + jitter + 2} cy={ty - 15} rx="2.5" ry="5" fill={t._color} opacity="0.4" transform={`rotate(10,${tx+jitter+2},${ty-15})`} />
-                          <title>{`${t.title || "未命名"}`}</title>
-                        </g>
-                      );
-                    }
-                  })}
-
-                  {proj.tasks.length === 0 && <text x={padL + 20} y={vy - 5} fontSize="10" fill="#ced4da" fontFamily="'DM Sans','Noto Sans SC',sans-serif">暂无任务</text>}
+                  {proj.tasks.length === 0 && <text x={padL + 20} y={baseY + labelH + 20} fontSize="10" fill="#ced4da" fontFamily="'DM Sans','Noto Sans SC',sans-serif">暂无任务</text>}
 
                   {/* Separator */}
-                  {pi < vineData.length - 1 && <line x1={padL} y1={baseY + rowH - 6} x2={svgW - padR} y2={baseY + rowH - 6} stroke="#e9ecef" strokeWidth="0.5" />}
+                  {pi < vineData.length - 1 && <line x1={padL} y1={baseY + layout.rowH - 6} x2={svgW - padR} y2={baseY + layout.rowH - 6} stroke="#e9ecef" strokeWidth="0.5" />}
                 </g>
               );
             })}
