@@ -1123,7 +1123,7 @@ function TaskRow({ task, onUpdate, onDelete, barColor, projHue, onDragStart, onD
 }
 
 // ─── Project Card with drag & collapse ───
-function ProjectCard({ project, onUpdate, onDelete, projIdx, onDragStart, onDragOver, onDrop, onDragEnd, projDragging, settings }) {
+function ProjectCard({ project, onUpdate, onDelete, projIdx, onDragStart, onDragOver, onDrop, onDragEnd, settings }) {
   const [collapsed, setCollapsed] = useState(false);
   const [dragTaskIdx, setDragTaskIdx] = useState(null);
   const [huePickerOpen, setHuePickerOpen] = useState(false);
@@ -1180,13 +1180,13 @@ function ProjectCard({ project, onUpdate, onDelete, projIdx, onDragStart, onDrag
       onDragOver={(e) => { e.preventDefault(); onDragOver(e); }}
       onDrop={onDrop}
       onDragEnd={onDragEnd}
-      style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: projDragging ? "12px 24px" : "20px 24px", marginBottom: projDragging ? 6 : 16, borderLeft: `5px solid ${color}`, transition: "padding 0.15s, margin 0.15s, outline 0.15s" }}
+      style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "20px 24px", marginBottom: 16, borderLeft: `5px solid ${color}`, transition: "outline 0.15s" }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: (collapsed || projDragging) ? 0 : 16 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: collapsed ? 0 : 16 }}>
         <div style={{ color: "#ced4da", cursor: "grab", flexShrink: 0 }}><GripIcon size={16} /></div>
-        {!projDragging && <button onClick={() => setCollapsed(!collapsed)} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, color: "#868e96", flexShrink: 0 }}>{collapsed ? <ChevronRight size={18} /> : <ChevronDown size={18} />}</button>}
-        {projDragging ? <span style={{ flex: 1, fontSize: 15, fontWeight: 600, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{project.name || "未命名项目"}</span> : <input value={project.name} onChange={(e) => onUpdate({ ...project, name: e.target.value })} placeholder="项目名称…" style={{ flex: 1, border: "none", outline: "none", fontSize: 18, fontWeight: 600, color: "#212529", background: "transparent", fontFamily: "inherit" }} />}
-        {!projDragging && <><div ref={huePickerRef} style={{ position: "relative", flexShrink: 0 }}>
+        <button onClick={() => setCollapsed(!collapsed)} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, color: "#868e96", flexShrink: 0 }}>{collapsed ? <ChevronRight size={18} /> : <ChevronDown size={18} />}</button>
+        <input value={project.name} onChange={(e) => onUpdate({ ...project, name: e.target.value })} placeholder="项目名称…" style={{ flex: 1, border: "none", outline: "none", fontSize: 18, fontWeight: 600, color: "#212529", background: "transparent", fontFamily: "inherit" }} />
+        <div ref={huePickerRef} style={{ position: "relative", flexShrink: 0 }}>
           <button onClick={(e) => { e.stopPropagation(); setHuePickerOpen(!huePickerOpen); }} title="项目主色调" style={{ background: "none", border: "none", padding: 2, cursor: "pointer", display: "flex", alignItems: "center" }}>
             <div style={{ width: 14, height: 14, borderRadius: "50%", background: color, border: "1px solid rgba(0,0,0,0.12)", boxShadow: huePickerOpen ? "0 0 0 2px rgba(26,26,26,0.15)" : "none" }} />
           </button>
@@ -1204,15 +1204,15 @@ function ProjectCard({ project, onUpdate, onDelete, projIdx, onDragStart, onDrag
               ))}
             </div>
           )}
-        </div></>}
+        </div>
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
           <span style={{ fontSize: 13, color: "#868e96", fontVariantNumeric: "tabular-nums" }}>{done}/{total}</span>
-          {!projDragging && <span style={{ fontSize: 20, fontWeight: 700, color: progress === 100 ? "#2B8A3E" : "#343a40", fontVariantNumeric: "tabular-nums", minWidth: 48, textAlign: "right" }}>{progress}%</span>}
-          {!projDragging && <NoteButton item={project} onUpdate={onUpdate} size={15} />}
-          {!projDragging && <button onClick={onDelete} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><Trash size={16} /></button>}
+          <span style={{ fontSize: 20, fontWeight: 700, color: progress === 100 ? "#2B8A3E" : "#343a40", fontVariantNumeric: "tabular-nums", minWidth: 48, textAlign: "right" }}>{progress}%</span>
+          <NoteButton item={project} onUpdate={onUpdate} size={15} />
+          <button onClick={onDelete} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><Trash size={16} /></button>
         </div>
       </div>
-      <div style={{ display: projDragging ? "none" : "block" }}>
+      <div>
       {collapsed && (
         <div style={{ marginTop: 10, padding: "8px 12px", background: "#f8f9fa", borderRadius: 6, fontSize: 12, color: "#495057", display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ width: 80 }}><ProgressBar value={progress} height={4} /></div>
@@ -2297,7 +2297,7 @@ function App() {
   const visibleProjects = useMemo(() => { if (showDoneProj) return projects; return projects.filter((p) => !(p.tasks.length > 0 && p.tasks.every((t) => t.done))); }, [projects, showDoneProj]);
 
   // Project drag handlers — use ref to avoid re-render on drag start
-  const handleProjDragStart = (idx) => (e) => { dragProjIdxRef.current = idx; setDragProjIdx(idx); e.dataTransfer.effectAllowed = "move"; };
+  const handleProjDragStart = (idx) => (e) => { dragProjIdxRef.current = idx; e.dataTransfer.effectAllowed = "move"; };
   const handleProjDragOver = (idx) => (e) => { e.preventDefault(); e.currentTarget.classList.add("drag-over"); };
   const handleProjDragLeave = (e) => { e.currentTarget.classList.remove("drag-over"); };
   const handleProjDrop = (idx) => (e) => {
@@ -2362,7 +2362,6 @@ function App() {
               onDragOver={handleProjDragOver(realIdx)}
               onDrop={handleProjDrop(realIdx)}
               onDragEnd={handleProjDragEnd}
-              projDragging={dragProjIdx !== null}
               settings={{ ...settings, showCompleted: showDoneTask }}
             />;
           })}
