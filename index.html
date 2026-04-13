@@ -1054,7 +1054,7 @@ function SubtaskRow({ subtask, onUpdate, onDelete }) {
   return (<div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0 4px 28px" }}><Checkbox checked={subtask.done} onChange={() => onUpdate({ ...subtask, done: !subtask.done })} size={14} /><input value={subtask.title} onChange={(e) => onUpdate({ ...subtask, title: e.target.value })} placeholder="子任务…" style={{ flex: 1, border: "none", outline: "none", fontSize: 13, background: "transparent", textDecoration: subtask.done ? "line-through" : "none", color: subtask.done ? "#adb5bd" : "#212529", fontFamily: "inherit" }} /><NoteButton item={subtask} onUpdate={onUpdate} size={12} /><button onClick={onDelete} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><Trash size={13} /></button></div>);
 }
 
-function resolveTaskColor(task, projHue, taskIdxInProj) { return task.color || getAutoTaskColor(projHue, taskIdxInProj); }
+function resolveTaskColor(task, projHue, taskIdx, projSat, projLit) { return task.color || getProjectColor(projHue, projSat, projLit); }
 
 // ─── Draggable Task Row ───
 function TaskRow({ task, onUpdate, onDelete, barColor, projHue, onDragStart, onDragOver, onDrop, onDragEnd, settings }) {
@@ -1182,7 +1182,7 @@ function ProjectCard({ project, onUpdate, onDelete, projIdx, onDragStart, onDrag
           {huePickerOpen && (
             <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", top: "100%", right: 0, marginTop: 6, background: "#fff", border: "1px solid #e9ecef", borderRadius: 8, padding: 8, display: "grid", gridTemplateColumns: "repeat(5, 22px)", gap: 6, zIndex: 200, boxShadow: "0 8px 24px rgba(0,0,0,0.12)" }}>
               {PROJECT_PALETTE.map((c, i) => (
-                <button key={i} onClick={() => { onUpdate({ ...project, hue: c.h, sat: c.s, lit: c.l }); setHuePickerOpen(false); }} style={{ width: 22, height: 22, borderRadius: "50%", background: hsl(c.h, c.s, c.l), border: (project.hue === c.h && projectSatOf(project) === c.s && projectLitOf(project) === c.l) ? "2px solid #1a1a1a" : "1px solid rgba(0,0,0,0.12)", cursor: "pointer", padding: 0, transition: "transform 0.1s" }} onMouseEnter={(e) => e.currentTarget.style.transform = "scale(1.15)"} onMouseLeave={(e) => e.currentTarget.style.transform = "scale(1)"} />
+                <button key={i} onClick={() => { onUpdate({ ...project, hue: c.h, sat: c.s, lit: c.l, tasks: project.tasks.map(t => ({ ...t, color: "" })) }); setHuePickerOpen(false); }} style={{ width: 22, height: 22, borderRadius: "50%", background: hsl(c.h, c.s, c.l), border: (project.hue === c.h && projectSatOf(project) === c.s && projectLitOf(project) === c.l) ? "2px solid #1a1a1a" : "1px solid rgba(0,0,0,0.12)", cursor: "pointer", padding: 0, transition: "transform 0.1s" }} onMouseEnter={(e) => e.currentTarget.style.transform = "scale(1.15)"} onMouseLeave={(e) => e.currentTarget.style.transform = "scale(1)"} />
               ))}
             </div>
           )}
@@ -1208,7 +1208,7 @@ function ProjectCard({ project, onUpdate, onDelete, projIdx, onDragStart, onDrag
         {(highPri > 0 || overdueN > 0) && <div style={{ display: "flex", gap: 12, marginBottom: 12 }}>{highPri > 0 && <span style={{ fontSize: 11, color: PRIORITY_COLORS.high, fontWeight: 500 }}>{highPri} 个高优先级</span>}{overdueN > 0 && <span style={{ fontSize: 11, color: "#E03131", fontWeight: 500 }}>{overdueN} 个已过期</span>}</div>}
         {sortedTasks.map((t, ti) => {
           const origIdx = project.tasks.findIndex(x => x.id === t.id);
-          return <TaskRow key={t.id} task={t} barColor={resolveTaskColor(t, projHue, ti)} projHue={projHue}
+          return <TaskRow key={t.id} task={t} barColor={resolveTaskColor(t, projHue, ti, projSat, projLit)} projHue={projHue}
             onUpdate={(u) => onUpdate({ ...project, tasks: project.tasks.map((x) => x.id === u.id ? u : x) })}
             onDelete={() => deleteTask(t.id)}
             onDragStart={handleTaskDragStart(origIdx)}
@@ -1266,7 +1266,9 @@ function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onCl
   const sp = edit.subtasks.length > 0 ? Math.round((edit.subtasks.filter(s => s.done).length / edit.subtasks.length) * 100) : null;
   const proj = projects.find(p => p.id === projId);
   const projHue = proj ? projectHueOf(proj, projectIndexMap[projId] ?? 0) : 0;
-  const barColor = resolveTaskColor(edit, projHue, 0);
+  const pSat = proj ? projectSatOf(proj) : 30;
+  const pLit = proj ? projectLitOf(proj) : 64;
+  const barColor = resolveTaskColor(edit, projHue, 0, pSat, pLit);
   const handleClose = () => { onSave(task._pId, projId, edit); onClose(); };
   const handleDelete = () => { onDelete(task._pId, task.id); onClose(); };
   return (
@@ -1332,7 +1334,7 @@ function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onCl
 const FOCUS_COLORS = ["#fff3e0", "#e8f5e9", "#e3f2fd", "#fce4ec", "#f3e5f5", "#fff8e1", "#e0f2f1", "#e8eaf6"];
 
 function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, taskCustomOrder, onSaveCustomOrder, focusMemo, onFocusMemoChange, focusNotes, onFocusNotesChange, onTrashNote, onSaveTask, onDeleteTask }) {
-  const [mode, setMode] = useState("focus");
+  const [mode, setMode] = useState("today");
   const [sortBy, setSortBy] = useState("dueDate");
   const [showDone, setShowDone] = useState(false);
   const [filterTag, setFilterTag] = useState("");
@@ -1357,8 +1359,10 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
     projects.forEach((p) => {
       const pIdx = projectIndexMap[p.id] ?? 0;
       const pHue = projectHueOf(p, pIdx);
+      const pSat = projectSatOf(p);
+      const pLit = projectLitOf(p);
       p.tasks.forEach((t, ti) => {
-        const bc = resolveTaskColor(t, pHue, ti);
+        const bc = resolveTaskColor(t, pHue, ti, pSat, pLit);
         tasks.push({ ...t, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc });
       });
     });
@@ -1656,11 +1660,13 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
     projects.forEach((p) => {
       const pIdx = projectIndexMap[p.id] ?? 0;
       const pHue = projectHueOf(p, pIdx);
+      const pSat = projectSatOf(p);
+      const pLit = projectLitOf(p);
       p.tasks.forEach((t, ti) => {
         const s2 = t.startDate || t.dueDate, e2 = t.dueDate || t.startDate;
         if (!s2 && !e2) return;
         const start = s2 <= e2 ? s2 : e2, end = s2 <= e2 ? e2 : s2;
-        const bc = resolveTaskColor(t, pHue, ti);
+        const bc = resolveTaskColor(t, pHue, ti, pSat, pLit);
         tasks.push({ ...t, _start: start, _end: end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _isRange: start !== end && t.startDate && t.dueDate });
       });
     });
@@ -1747,8 +1753,10 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
           {projects.map((p) => {
             const pIdx = projectIndexMap[p.id] ?? 0;
             const pHue = projectHueOf(p, pIdx);
-            const colors = p.tasks.slice(0, 5).map((t, ti) => resolveTaskColor(t, pHue, ti));
-            return (<div key={p.id} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: "#495057" }}><div style={{ display: "flex", gap: 2 }}>{colors.length > 0 ? colors.map((c, i) => <div key={i} style={{ width: 6, height: 6, borderRadius: 1, background: c }} />) : <div style={{ width: 8, height: 8, borderRadius: 2, background: getProjectColor(pHue) }} />}</div>{p.name || "未命名项目"}</div>);
+            const pSat = projectSatOf(p);
+            const pLit = projectLitOf(p);
+            const colors = p.tasks.slice(0, 5).map((t, ti) => resolveTaskColor(t, pHue, ti, pSat, pLit));
+            return (<div key={p.id} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: "#495057" }}><div style={{ display: "flex", gap: 2 }}>{colors.length > 0 ? colors.map((c, i) => <div key={i} style={{ width: 6, height: 6, borderRadius: 1, background: c }} />) : <div style={{ width: 8, height: 8, borderRadius: 2, background: getProjectColor(pHue, pSat, pLit) }} />}</div>{p.name || "未命名项目"}</div>);
           })}
         </div>
       )}
@@ -1778,7 +1786,9 @@ function ProjectOverview({ projects, projectIndexMap, onToggleTask, showDoneTask
     {projects.map((p, i) => {
       const pIdx = projectIndexMap[p.id] ?? i;
       const pHue = projectHueOf(p, pIdx);
-      const pColor = getProjectColor(pHue);
+      const pSat = projectSatOf(p);
+      const pLit = projectLitOf(p);
+      const pColor = getProjectColor(pHue, pSat, pLit);
       const total = p.tasks.length, done = p.tasks.filter(t => t.done).length;
       const rate = total > 0 ? Math.round((done / total) * 100) : 0;
       const sortedTasks = [...p.tasks].sort((a, b) => {
@@ -1794,7 +1804,7 @@ function ProjectOverview({ projects, projectIndexMap, onToggleTask, showDoneTask
           <div style={{ marginBottom: 12 }}><ProgressBar value={rate} height={4} /></div>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             {sortedTasks.map((t) => {
-              const color = resolveTaskColor(t, pHue, p.tasks.indexOf(t));
+              const color = resolveTaskColor(t, pHue, p.tasks.indexOf(t), pSat, pLit);
               const overdue = !t.done && isOverdue(t.dueDate);
               return (
                 <div key={t.id} style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }} onClick={() => setDetailTask({ ...t, _pName: p.name, _pId: p.id, _barColor: color })}>
@@ -1932,7 +1942,9 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
     return projects.map((p, i) => {
       const pIdx = projectIndexMap[p.id] ?? i;
       const pHue = projectHueOf(p, pIdx);
-      const tasks = p.tasks.map((t, ti) => ({ ...t, _color: resolveTaskColor(t, pHue, ti) }));
+      const pSat = projectSatOf(p);
+      const pLit = projectLitOf(p);
+      const tasks = p.tasks.map((t, ti) => ({ ...t, _color: resolveTaskColor(t, pHue, ti, pSat, pLit) }));
       const done = tasks.filter(t => t.done).length;
       return { id: p.id, name: p.name || "未命名", pHue, tasks, done, total: tasks.length };
     });
