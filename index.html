@@ -2230,6 +2230,7 @@ function App() {
   const [showDoneTask, setShowDoneTask] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragProjIdx, setDragProjIdx] = useState(null);
+  const dragProjIdxRef = useRef(null);
   const [taskCustomOrder, setTaskCustomOrder] = useState({});
   const [focusMemo, setFocusMemo] = useState("");
   const [gardenChargesUsed, setGardenChargesUsed] = useState(0);
@@ -2295,20 +2296,21 @@ function App() {
   const totalDone = allTasks.filter((t) => t.done).length, totalAll = allTasks.length;
   const visibleProjects = useMemo(() => { if (showDoneProj) return projects; return projects.filter((p) => !(p.tasks.length > 0 && p.tasks.every((t) => t.done))); }, [projects, showDoneProj]);
 
-  // Project drag handlers
-  const handleProjDragStart = (idx) => (e) => { setDragProjIdx(idx); e.dataTransfer.effectAllowed = "move"; };
+  // Project drag handlers — use ref to avoid re-render on drag start
+  const handleProjDragStart = (idx) => (e) => { dragProjIdxRef.current = idx; setDragProjIdx(idx); e.dataTransfer.effectAllowed = "move"; };
   const handleProjDragOver = (idx) => (e) => { e.preventDefault(); e.currentTarget.classList.add("drag-over"); };
   const handleProjDragLeave = (e) => { e.currentTarget.classList.remove("drag-over"); };
   const handleProjDrop = (idx) => (e) => {
     e.preventDefault(); e.currentTarget.classList.remove("drag-over");
-    if (dragProjIdx === null || dragProjIdx === idx) return;
+    if (dragProjIdxRef.current === null || dragProjIdxRef.current === idx) return;
     const newProjects = [...projects];
-    const [moved] = newProjects.splice(dragProjIdx, 1);
+    const [moved] = newProjects.splice(dragProjIdxRef.current, 1);
     newProjects.splice(idx, 0, moved);
     setProjects(newProjects);
+    dragProjIdxRef.current = null;
     setDragProjIdx(null);
   };
-  const handleProjDragEnd = () => setDragProjIdx(null);
+  const handleProjDragEnd = () => { dragProjIdxRef.current = null; setDragProjIdx(null); document.querySelectorAll(".drag-over").forEach(el => el.classList.remove("drag-over")); };
 
   if (loading) return <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", fontFamily: "'DM Sans', 'Noto Sans SC', sans-serif", color: "#868e96" }}>加载中…</div>;
 
