@@ -1321,7 +1321,7 @@ function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onCl
 // ─── Task List View (unified: today / week / all with inline controls) ───
 const FOCUS_COLORS = ["#fff3e0", "#e8f5e9", "#e3f2fd", "#fce4ec", "#f3e5f5", "#fff8e1", "#e0f2f1", "#e8eaf6"];
 
-function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, taskCustomOrder, onSaveCustomOrder, focusMemo, onFocusMemoChange, focusNotes, onFocusNotesChange, onSaveTask, onDeleteTask }) {
+function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, taskCustomOrder, onSaveCustomOrder, focusMemo, onFocusMemoChange, focusNotes, onFocusNotesChange, onTrashNote, onSaveTask, onDeleteTask }) {
   const [mode, setMode] = useState("focus");
   const [sortBy, setSortBy] = useState("dueDate");
   const [showDone, setShowDone] = useState(false);
@@ -1491,7 +1491,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
         };
         const handleArchive = (id) => onFocusNotesChange(notes.map(n => n.id === id ? { ...n, archived: true } : n));
         const handleRestore = (id) => { onFocusNotesChange(notes.map(n => n.id === id ? { ...n, archived: false } : n)); setExpandedArchive(null); };
-        const handleDeleteNote = (id) => onFocusNotesChange(notes.filter(n => n.id !== id));
+        const handleDeleteNote = (id) => { const note = notes.find(n => n.id === id); if (note) onTrashNote(note); };
         const startEdit = (note) => { setEditingNoteId(note.id); setEditingNoteText(note.content); };
         const saveEdit = (id) => { onFocusNotesChange(notes.map(n => n.id === id ? { ...n, content: editingNoteText } : n)); setEditingNoteId(null); };
         const fmtNoteDate = (ts) => { const d = new Date(ts); return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`; };
@@ -2117,8 +2117,8 @@ function RecycleBin({ trash, onRestore, onPermDelete, onClear }) {
         <div style={{ flex: 1, overflow: "auto", padding: "8px 20px 16px" }}>
           {trash.length === 0 ? (<div style={{ textAlign: "center", padding: "40px 0", color: "#ced4da" }}><TrashBin size={32} stroke="#dee2e6" /><p style={{ fontSize: 13, marginTop: 8 }}>回收站是空的</p></div>) : trash.map((item) => (
             <div key={item._trashId} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderBottom: "1px solid #f8f9fa" }}>
-              <div style={{ width: 6, height: 6, borderRadius: "50%", flexShrink: 0, background: item.type === "project" ? "#343a40" : PRIORITY_COLORS[item.item.priority] || "#868e96" }} />
-              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.type === "project" ? (item.item.name || "未命名项目") : (item.item.title || "未命名任务")}</div><div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{item.type === "project" ? `项目 · ${item.item.tasks.length} 个任务` : `任务 · 来自「${item.projectName || ""}」`} · 删除于 {fmtTime(item.deletedAt)}</div></div>
+              <div style={{ width: 6, height: 6, borderRadius: "50%", flexShrink: 0, background: item.type === "project" ? "#343a40" : item.type === "focusNote" ? "#F08C00" : PRIORITY_COLORS[item.item.priority] || "#868e96" }} />
+              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.type === "project" ? (item.item.name || "未命名项目") : item.type === "focusNote" ? (item.item.content?.slice(0, 40) || "便利贴") : (item.item.title || "未命名任务")}</div><div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{item.type === "project" ? `项目 · ${item.item.tasks.length} 个任务` : item.type === "focusNote" ? "便利贴" : `任务 · 来自「${item.projectName || ""}」`} · 删除于 {fmtTime(item.deletedAt)}</div></div>
               <button onClick={() => onRestore(item._trashId)} style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 4, padding: "4px 10px", cursor: "pointer", display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#495057", fontFamily: "inherit" }}><RotateCcw size={12} /> 恢复</button>
               <button onClick={() => { if (confirm("永久删除？")) onPermDelete(item._trashId); }} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><XIcon size={14} /></button>
             </div>
@@ -2238,6 +2238,7 @@ function App() {
   const restoreItem = (trashId) => {
     const item = trash.find((t) => t._trashId === trashId); if (!item) return;
     if (item.type === "project") setProjects((prev) => [...prev, item.item]);
+    else if (item.type === "focusNote") setFocusNotes((prev) => [item.item, ...prev]);
     else setProjects((prev) => { const proj = prev.find((p) => p.id === item.projectId); if (proj) return prev.map((p) => p.id === item.projectId ? { ...p, tasks: [...p.tasks, item.item] } : p); return [...prev, { id: item.projectId || uid(), name: item.projectName || "已恢复项目", tasks: [item.item], createdAt: Date.now() }]; });
     setTrash((prev) => prev.filter((t) => t._trashId !== trashId));
   };
@@ -2286,7 +2287,7 @@ function App() {
       </div>
 
       {view === "tasks" ? (
-        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const used = new Set(updated.map(p => p.hue).filter(h => typeof h === "number")); let hue = PROJECT_HUES.find(h => !used.has(h)); if (hue == null) hue = PROJECT_HUES[updated.length % PROJECT_HUES.length]; const np = { ...emptyProject(), hue, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} focusNotes={focusNotes} onFocusNotesChange={setFocusNotes} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} />
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const used = new Set(updated.map(p => p.hue).filter(h => typeof h === "number")); let hue = PROJECT_HUES.find(h => !used.has(h)); if (hue == null) hue = PROJECT_HUES[updated.length % PROJECT_HUES.length]; const np = { ...emptyProject(), hue, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} focusNotes={focusNotes} onFocusNotesChange={setFocusNotes} onTrashNote={(note) => { addToTrash("focusNote", note); setFocusNotes(prev => prev.filter(n => n.id !== note.id)); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} />
       ) : view === "list" ? (<>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", gap: 4 }}>
@@ -2325,7 +2326,7 @@ function App() {
       ) : view === "stats" ? (
         <StatsView projects={projects} projectIndexMap={projectIndexMap} gardenChargesUsed={gardenChargesUsed} onUseCharge={() => setGardenChargesUsed(n => n + 1)} />
       ) : (
-        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const used = new Set(updated.map(p => p.hue).filter(h => typeof h === "number")); let hue = PROJECT_HUES.find(h => !used.has(h)); if (hue == null) hue = PROJECT_HUES[updated.length % PROJECT_HUES.length]; const np = { ...emptyProject(), hue, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} focusNotes={focusNotes} onFocusNotesChange={setFocusNotes} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} />
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const used = new Set(updated.map(p => p.hue).filter(h => typeof h === "number")); let hue = PROJECT_HUES.find(h => !used.has(h)); if (hue == null) hue = PROJECT_HUES[updated.length % PROJECT_HUES.length]; const np = { ...emptyProject(), hue, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} focusNotes={focusNotes} onFocusNotesChange={setFocusNotes} onTrashNote={(note) => { addToTrash("focusNote", note); setFocusNotes(prev => prev.filter(n => n.id !== note.id)); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} />
       )}
 
       <RecycleBin trash={trash} onRestore={restoreItem} onPermDelete={permDelete} onClear={clearTrash} />
