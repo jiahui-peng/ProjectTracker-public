@@ -74,7 +74,8 @@
   .pt-device-name { font-size: 15px; font-weight: 600; color: #1a1a1a; flex: 1; min-width: 120px; }
   .pt-device-self-tag { display: inline-block; font-size: 10px; font-weight: 600; padding: 2px 6px; background: #1a1a1a; color: #fff; border-radius: 4px; margin-left: 6px; vertical-align: middle; letter-spacing: 0.5px; }
   .pt-device-platform { font-size: 11px; color: #868e96; padding: 2px 8px; background: #f1f3f5; border-radius: 4px; font-family: ui-monospace, monospace; }
-  .pt-device-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px 14px; font-size: 12px; color: #495057; }
+  .pt-device-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px 14px; font-size: 12px; color: #495057; }
+  .pt-device-meta code { word-break: break-all; }
   .pt-device-meta div { display: flex; align-items: center; gap: 4px; }
   .pt-device-meta strong { color: #1a1a1a; font-weight: 600; }
   .pt-device-meta .pt-stat-num { font-size: 16px; font-weight: 600; color: #1a1a1a; margin-right: 2px; }
@@ -606,7 +607,8 @@ window.__ptOpenDevices = async function() {
     '<div id="pt-modal-card-wrap"><div id="pt-modal" class="pt-modal-wide">' +
       '<button class="pt-close-x" onclick="document.getElementById(\'pt-modal-bg\').remove()" aria-label="关闭">×</button>' +
       '<h2>设备列表</h2>' +
-      '<p>所有用同一个 token 同步过数据的设备。<strong>登录</strong> = 打开网页（含没改任何东西的查看）；<strong>编辑</strong> = 实际修改了数据。</p>' +
+      '<p>所有用同一个 token 同步过数据的设备。</p>' +
+      '<p style="font-size:12px;color:#868e96;margin-top:2px"><strong>登录</strong> = 打开网页（含没改任何东西的查看）；<strong>编辑</strong> = 实际修改了数据。</p>' +
       '<div id="pt-devices-list"><div class="pt-device-loading">正在加载…</div></div>' +
       '<div class="pt-btn-row">' +
         '<button onclick="window.__ptOpenDevices()">刷新列表</button>' +
@@ -1796,7 +1798,7 @@ const PT_FREE_MSGS = [
 ];
 
 // ─── Stats View (Interactive SVG Vine Garden) ───
-function StatsView({ projects, projectIndexMap }) {
+function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }) {
   const stats = useMemo(() => {
     let total = 0, done = 0, overdue = 0;
     projects.forEach(p => p.tasks.forEach(t => { total++; if (t.done) done++; else if (isOverdue(t.dueDate)) overdue++; }));
@@ -1808,15 +1810,14 @@ function StatsView({ projects, projectIndexMap }) {
   const [sparkle, setSparkle] = useState(false);
   const [message, setMessage] = useState("");
   const [funMode, setFunMode] = useState(true);
-  const [charges, setCharges] = useState(stats.done);
-  useEffect(() => { setCharges(stats.done); }, [stats.done]);
+  const charges = Math.max(0, stats.done - gardenChargesUsed);
 
   const busy = waterActive || sunActive;
   const canUse = !funMode || charges > 0;
   const dur = 4500;
   const triggerEffect = (type) => {
     if (!canUse || busy) return;
-    if (funMode) setCharges(c => c - 1);
+    if (funMode) onUseCharge();
     if (type === "water") setWaterActive(true);
     else setSunActive(true);
     setTimeout(() => {
@@ -2012,7 +2013,7 @@ function StatsView({ projects, projectIndexMap }) {
               {funMode && <span style={{ color: charges > 0 ? "#2B8A3E" : "#ced4da", fontWeight: 600, fontSize: 11 }}>✨{charges}</span>}
               <button onClick={() => triggerEffect("water")} disabled={!canUse || busy} style={{ background: canUse && !busy ? "#e3f2fd" : "#f5f5f5", border: "none", borderRadius: 4, padding: "3px 8px", cursor: canUse && !busy ? "pointer" : "default", fontSize: 11, color: canUse && !busy ? "#1976d2" : "#ced4da", fontFamily: "inherit" }}>💧 浇水</button>
               <button onClick={() => triggerEffect("sun")} disabled={!canUse || busy} style={{ background: canUse && !busy ? "#fff8e1" : "#f5f5f5", border: "none", borderRadius: 4, padding: "3px 8px", cursor: canUse && !busy ? "pointer" : "default", fontSize: 11, color: canUse && !busy ? "#f57f17" : "#ced4da", fontFamily: "inherit" }}>☀️ 阳光</button>
-              <button onClick={() => { setFunMode(!funMode); if (funMode) setCharges(stats.done); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 10, color: "#adb5bd", fontFamily: "inherit", padding: "3px 4px" }}>{funMode ? "🎮" : "♾️"}</button>
+              <button onClick={() => setFunMode(!funMode)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 10, color: "#adb5bd", fontFamily: "inherit", padding: "3px 4px" }}>{funMode ? "🎮" : "♾️"}</button>
             </div>
           </div>
         </div>
@@ -2103,6 +2104,7 @@ function App() {
   const [dragProjIdx, setDragProjIdx] = useState(null);
   const [taskCustomOrder, setTaskCustomOrder] = useState({});
   const [focusMemo, setFocusMemo] = useState("");
+  const [gardenChargesUsed, setGardenChargesUsed] = useState(0);
 
   useEffect(() => { Promise.resolve(loadData()).then((data) => {
     if (data?.projects) {
@@ -2121,6 +2123,7 @@ function App() {
     if (data?.trash) setTrash(data.trash);
     if (data?.taskCustomOrder) setTaskCustomOrder(data.taskCustomOrder);
     if (data?.focusMemo) setFocusMemo(data.focusMemo);
+    if (typeof data?.gardenChargesUsed === "number") setGardenChargesUsed(data.gardenChargesUsed);
     const merged = { ...DEFAULT_SETTINGS, ...(data?.settings || {}) };
     // Migrate old view keys to new ones
     if (["today", "week", "alltasks"].includes(merged.defaultView)) merged.defaultView = "tasks";
@@ -2128,7 +2131,7 @@ function App() {
     setView(merged.defaultView);
     setLoading(false);
   }); }, []);
-  useEffect(() => { if (!loading) saveData({ projects, trash, settings, taskCustomOrder, focusMemo }); }, [projects, trash, settings, taskCustomOrder, focusMemo, loading]);
+  useEffect(() => { if (!loading) saveData({ projects, trash, settings, taskCustomOrder, focusMemo, gardenChargesUsed }); }, [projects, trash, settings, taskCustomOrder, focusMemo, gardenChargesUsed, loading]);
 
   const projectIndexMap = useMemo(() => { const m = {}; projects.forEach((p, i) => { m[p.id] = i; }); return m; }, [projects]);
   const addToTrash = (type, item, projectId, projectName) => setTrash((prev) => [{ _trashId: uid(), type, item, projectId, projectName, deletedAt: Date.now() }, ...prev]);
@@ -2239,7 +2242,7 @@ function App() {
       </>) : view === "calendar" ? (
         <CalendarView projects={projects} onToggleTask={toggleTaskDone} projectIndexMap={projectIndexMap} />
       ) : view === "stats" ? (
-        <StatsView projects={projects} projectIndexMap={projectIndexMap} />
+        <StatsView projects={projects} projectIndexMap={projectIndexMap} gardenChargesUsed={gardenChargesUsed} onUseCharge={() => setGardenChargesUsed(n => n + 1)} />
       ) : (
         <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const used = new Set(updated.map(p => p.hue).filter(h => typeof h === "number")); let hue = PROJECT_HUES.find(h => !used.has(h)); if (hue == null) hue = PROJECT_HUES[updated.length % PROJECT_HUES.length]; const np = { ...emptyProject(), hue, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} />
       )}
