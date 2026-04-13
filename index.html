@@ -1798,7 +1798,7 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
 }
 
 // ─── Project Overview (card per project, vertical task list) ───
-function ProjectOverview({ projects, projectIndexMap, onToggleTask, showDoneTask }) {
+function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask, showDoneTask, onSaveTask, onDeleteTask, onUpdateProject, onDragStart, onDragOver, onDrop, onDragEnd, projDragging }) {
   const [detailTask, setDetailTask] = useState(null);
   return (<>
     {projects.map((p, i) => {
@@ -1813,12 +1813,17 @@ function ProjectOverview({ projects, projectIndexMap, onToggleTask, showDoneTask
         if (a.done !== b.done) return a.done ? -1 : 1;
         return (a.dueDate || "9999").localeCompare(b.dueDate || "9999");
       }).filter(t => showDoneTask || !t.done);
+      const realIdx = allProjects.indexOf(p);
       return (
-        <div key={p.id} style={{ marginBottom: 16, padding: "16px 18px", background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, borderLeft: `3px solid ${pColor}` }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-            <div style={{ fontSize: 14, fontWeight: 600, color: "#212529" }}>{p.name || "未命名项目"}</div>
-            <div style={{ fontSize: 12, color: "#868e96" }}>{done}/{total} <span style={{ fontWeight: 600, color: rate === 100 ? "#2B8A3E" : "#343a40" }}>{rate}%</span></div>
+        <div key={p.id} draggable onDragStart={onDragStart(realIdx)} onDragOver={onDragOver(realIdx)} onDrop={onDrop(realIdx)} onDragEnd={onDragEnd} style={{ marginBottom: projDragging ? 6 : 16, padding: projDragging ? "10px 18px" : "16px 18px", background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, borderLeft: `5px solid ${pColor}`, transition: "padding 0.15s, margin 0.15s" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: projDragging ? 0 : 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ color: "#ced4da", cursor: "grab", flexShrink: 0 }}><GripIcon size={14} /></div>
+              <div style={{ fontSize: 14, fontWeight: 600, color: "#212529" }}>{p.name || "未命名项目"}</div>
+            </div>
+            <div style={{ fontSize: 12, color: "#868e96" }}>{done}/{total}{!projDragging && <span style={{ fontWeight: 600, color: rate === 100 ? "#2B8A3E" : "#343a40", marginLeft: 4 }}>{rate}%</span>}</div>
           </div>
+          {!projDragging && <>
           <div style={{ marginBottom: 12 }}><ProgressBar value={rate} height={4} /></div>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             {sortedTasks.map((t) => {
@@ -1837,10 +1842,12 @@ function ProjectOverview({ projects, projectIndexMap, onToggleTask, showDoneTask
             })}
             {sortedTasks.length === 0 && <span style={{ fontSize: 12, color: "#ced4da" }}>{total === 0 ? "暂无任务" : "无未完成任务"}</span>}
           </div>
+          <button onClick={() => onUpdateProject({ ...p, tasks: [...p.tasks, emptyTask()] })} style={{ background: "none", border: "1px dashed #dee2e6", borderRadius: 6, padding: "6px 0", width: "100%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 4, fontSize: 12, color: "#adb5bd", marginTop: 8, fontFamily: "inherit" }} onMouseEnter={e => { e.currentTarget.style.borderColor = "#868e96"; e.currentTarget.style.color = "#868e96"; }} onMouseLeave={e => { e.currentTarget.style.borderColor = "#dee2e6"; e.currentTarget.style.color = "#adb5bd"; }}><Plus size={12} /> 添加任务</button>
+          </>}
         </div>
       );
     })}
-    {detailTask && <TaskDetailModal task={detailTask} onClose={() => setDetailTask(null)} onToggle={() => { onToggleTask(detailTask._pId, detailTask.id); setDetailTask(null); }} />}
+    {detailTask && <TaskEditModal task={detailTask} projects={allProjects} projectIndexMap={projectIndexMap} onSave={onSaveTask} onDelete={onDeleteTask} onClose={() => setDetailTask(null)} />}
   </>);
 }
 
@@ -2216,7 +2223,7 @@ function App() {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState(DEFAULT_SETTINGS.defaultView);
-  const [listMode, setListMode] = useState("detail");
+  const [listMode, setListMode] = useState("overview");
   const [showDoneProj, setShowDoneProj] = useState(true);
   const [showDoneTask, setShowDoneTask] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -2329,7 +2336,7 @@ function App() {
       ) : view === "list" ? (<>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", gap: 4 }}>
-            {[["detail", "详细"], ["overview", "简略"]].map(([k, l]) => (
+            {[["overview", "简略"], ["detail", "详细"]].map(([k, l]) => (
               <button key={k} onClick={() => setListMode(k)} style={{ background: listMode === k ? "#343a40" : "transparent", color: listMode === k ? "#fff" : "#868e96", border: "none", borderRadius: 5, padding: "5px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", transition: "all 0.15s", fontFamily: "inherit" }}>{l}</button>
             ))}
           </div>
@@ -2356,7 +2363,7 @@ function App() {
             />;
           })}
         </>) : (
-          <ProjectOverview projects={visibleProjects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} showDoneTask={showDoneTask} />
+          <ProjectOverview projects={visibleProjects} allProjects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} showDoneTask={showDoneTask} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onUpdateProject={updateProject} onDragStart={handleProjDragStart} onDragOver={handleProjDragOver} onDrop={handleProjDrop} onDragEnd={handleProjDragEnd} projDragging={dragProjIdx !== null} />
         )}
         {projects.length === 0 && <div style={{ textAlign: "center", padding: "60px 0", color: "#adb5bd" }}><div style={{ fontSize: 40, marginBottom: 12 }}>□</div><p style={{ fontSize: 14, margin: 0 }}>还没有项目</p><p style={{ fontSize: 12, marginTop: 4 }}>点击下方按钮开始</p></div>}
         <button onClick={addProject} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", padding: "14px 0", background: "#343a40", color: "#fff", border: "none", borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: "pointer", transition: "background 0.15s", fontFamily: "inherit", marginTop: 8 }} onMouseEnter={(e) => (e.currentTarget.style.background = "#212529")} onMouseLeave={(e) => (e.currentTarget.style.background = "#343a40")}><Plus size={16} /> 新建项目</button>
