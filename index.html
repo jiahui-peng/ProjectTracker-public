@@ -869,12 +869,11 @@ const toDS = (d) => { const dt = typeof d === "string" ? new Date(d + "T00:00:00
 const diffDays = (a, b) => Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
 
 const PROJECT_PALETTE = [
-  // 12 rainbow hues
-  { h: 0, s: 48, l: 62 }, { h: 30, s: 48, l: 62 }, { h: 50, s: 48, l: 62 }, { h: 80, s: 48, l: 62 },
-  { h: 110, s: 48, l: 62 }, { h: 150, s: 48, l: 62 }, { h: 180, s: 48, l: 62 }, { h: 210, s: 48, l: 62 },
-  { h: 240, s: 48, l: 62 }, { h: 270, s: 48, l: 62 }, { h: 300, s: 48, l: 62 }, { h: 330, s: 48, l: 62 },
-  // 4 dusty/muted variants
-  { h: 5, s: 28, l: 58 }, { h: 140, s: 22, l: 58 }, { h: 215, s: 25, l: 56 }, { h: 280, s: 22, l: 58 },
+  // Morandi full spectrum — sorted by hue, low saturation, muted elegance
+  { h: 0, s: 30, l: 64 },   { h: 15, s: 38, l: 68 },  { h: 28, s: 34, l: 60 },  { h: 42, s: 30, l: 64 },  { h: 55, s: 35, l: 66 },
+  { h: 72, s: 22, l: 60 },  { h: 90, s: 25, l: 58 },  { h: 110, s: 28, l: 60 }, { h: 135, s: 26, l: 62 }, { h: 155, s: 24, l: 60 },
+  { h: 175, s: 28, l: 58 }, { h: 195, s: 30, l: 60 }, { h: 210, s: 28, l: 62 }, { h: 225, s: 35, l: 66 }, { h: 245, s: 25, l: 62 },
+  { h: 265, s: 22, l: 62 }, { h: 280, s: 25, l: 60 }, { h: 300, s: 24, l: 64 }, { h: 320, s: 28, l: 64 }, { h: 340, s: 32, l: 66 },
 ];
 const TASK_VARIANTS = [
   { s: 50, l: 60 }, { s: 40, l: 68 }, { s: 55, l: 55 }, { s: 35, l: 73 },
@@ -882,11 +881,11 @@ const TASK_VARIANTS = [
 ];
 const hsl = (h, s, l) => `hsl(${h}, ${s}%, ${l}%)`;
 const getAutoTaskColor = (projHue, taskIdx) => { const v = TASK_VARIANTS[taskIdx % TASK_VARIANTS.length]; return hsl(projHue, v.s, v.l); };
-const getProjectColor = (h, s, l) => hsl(h, s != null ? s : 48, l != null ? l : 62);
-// Resolve project color fields: hue (required), sat/lit (optional, default to 48/62 for standard palette)
+const getProjectColor = (h, s, l) => hsl(h, s != null ? s : 30, l != null ? l : 64);
+// Resolve project color fields: hue (required), sat/lit (optional, default to Morandi base)
 const projectHueOf = (project, fallbackIdx) => (project && typeof project.hue === "number") ? project.hue : PROJECT_PALETTE[fallbackIdx % PROJECT_PALETTE.length].h;
-const projectSatOf = (project) => (project && typeof project.sat === "number") ? project.sat : 48;
-const projectLitOf = (project) => (project && typeof project.lit === "number") ? project.lit : 62;
+const projectSatOf = (project) => (project && typeof project.sat === "number") ? project.sat : 30;
+const projectLitOf = (project) => (project && typeof project.lit === "number") ? project.lit : 64;
 const parseHSL = (str) => { if (!str) return null; const m = str.match(/hsl\((\d+),\s*(\d+)%,\s*(\d+)%\)/); return m ? { h: +m[1], s: +m[2], l: +m[3] } : null; };
 const textColorForHSL = (h, s, l) => l > 60 ? "#1a1a1a" : "#ffffff";
 
@@ -1181,7 +1180,7 @@ function ProjectCard({ project, onUpdate, onDelete, projIdx, onDragStart, onDrag
             <div style={{ width: 14, height: 14, borderRadius: "50%", background: color, border: "1px solid rgba(0,0,0,0.12)", boxShadow: huePickerOpen ? "0 0 0 2px rgba(26,26,26,0.15)" : "none" }} />
           </button>
           {huePickerOpen && (
-            <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", top: "100%", right: 0, marginTop: 6, background: "#fff", border: "1px solid #e9ecef", borderRadius: 8, padding: 8, display: "grid", gridTemplateColumns: "repeat(4, 22px)", gap: 6, zIndex: 200, boxShadow: "0 8px 24px rgba(0,0,0,0.12)" }}>
+            <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", top: "100%", right: 0, marginTop: 6, background: "#fff", border: "1px solid #e9ecef", borderRadius: 8, padding: 8, display: "grid", gridTemplateColumns: "repeat(5, 22px)", gap: 6, zIndex: 200, boxShadow: "0 8px 24px rgba(0,0,0,0.12)" }}>
               {PROJECT_PALETTE.map((c, i) => (
                 <button key={i} onClick={() => { onUpdate({ ...project, hue: c.h, sat: c.s, lit: c.l }); setHuePickerOpen(false); }} style={{ width: 22, height: 22, borderRadius: "50%", background: hsl(c.h, c.s, c.l), border: (project.hue === c.h && projectSatOf(project) === c.s && projectLitOf(project) === c.l) ? "2px solid #1a1a1a" : "1px solid rgba(0,0,0,0.12)", cursor: "pointer", padding: 0, transition: "transform 0.1s" }} onMouseEnter={(e) => e.currentTarget.style.transform = "scale(1.15)"} onMouseLeave={(e) => e.currentTarget.style.transform = "scale(1)"} />
               ))}
@@ -2296,7 +2295,7 @@ function App() {
       </div>
 
       {view === "tasks" ? (
-        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||48}-${p.lit||62}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} focusNotes={focusNotes} onFocusNotesChange={setFocusNotes} onTrashNote={(note) => { addToTrash("focusNote", note); setFocusNotes(prev => prev.filter(n => n.id !== note.id)); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} />
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||30}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} focusNotes={focusNotes} onFocusNotesChange={setFocusNotes} onTrashNote={(note) => { addToTrash("focusNote", note); setFocusNotes(prev => prev.filter(n => n.id !== note.id)); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} />
       ) : view === "list" ? (<>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", gap: 4 }}>
@@ -2335,7 +2334,7 @@ function App() {
       ) : view === "stats" ? (
         <StatsView projects={projects} projectIndexMap={projectIndexMap} gardenChargesUsed={gardenChargesUsed} onUseCharge={() => setGardenChargesUsed(n => n + 1)} />
       ) : (
-        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||48}-${p.lit||62}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} focusNotes={focusNotes} onFocusNotesChange={setFocusNotes} onTrashNote={(note) => { addToTrash("focusNote", note); setFocusNotes(prev => prev.filter(n => n.id !== note.id)); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} />
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||30}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} focusNotes={focusNotes} onFocusNotesChange={setFocusNotes} onTrashNote={(note) => { addToTrash("focusNote", note); setFocusNotes(prev => prev.filter(n => n.id !== note.id)); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} />
       )}
 
       <RecycleBin trash={trash} onRestore={restoreItem} onPermDelete={permDelete} onClear={clearTrash} />
