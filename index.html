@@ -868,7 +868,7 @@ const fmtTime = (ts) => { const d = new Date(ts); return `${d.getMonth()+1}/${d.
 const toDS = (d) => { const dt = typeof d === "string" ? new Date(d + "T00:00:00") : d; return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,"0")}-${String(dt.getDate()).padStart(2,"0")}`; };
 const diffDays = (a, b) => Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
 
-const PROJECT_HUES = [215, 340, 155, 28, 270, 180, 8, 130, 290, 50];
+const PROJECT_HUES = [215, 340, 155, 28, 270, 180, 8, 130, 290, 50, 195, 315, 95, 355, 240, 165, 42, 110, 260, 72];
 const TASK_VARIANTS = [
   { s: 70, l: 52 }, { s: 55, l: 62 }, { s: 75, l: 42 }, { s: 45, l: 72 },
   { s: 65, l: 48 }, { s: 50, l: 58 }, { s: 80, l: 38 }, { s: 40, l: 78 },
