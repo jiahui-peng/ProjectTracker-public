@@ -16,6 +16,8 @@
   body { font-family: 'DM Sans', 'Noto Sans SC', sans-serif; background: #fff; -webkit-font-smoothing: antialiased; }
   #root { min-height: 100vh; }
   .drag-over { outline: 2px dashed #868e96 !important; outline-offset: -2px; }
+  .drag-insert-before { box-shadow: 0 -3px 0 0 #343a40 !important; }
+  .drag-insert-after { box-shadow: 0 3px 0 0 #343a40 !important; }
   .dragging { opacity: 0.4; }
   .task-drag-over { background: #f0f0f0 !important; }
 
@@ -1817,7 +1819,7 @@ function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask,
       }).filter(t => showDoneTask || !t.done);
       const realIdx = allProjects.indexOf(p);
       return (
-        <div key={p.id} draggable onDragStart={onDragStart(realIdx)} onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add("drag-over"); }} onDragLeave={(e) => e.currentTarget.classList.remove("drag-over")} onDrop={(e) => { e.currentTarget.classList.remove("drag-over"); onDrop(realIdx)(e); }} onDragEnd={onDragEnd} style={{ marginBottom: 16, padding: "16px 18px", background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, borderLeft: `5px solid ${pColor}`, transition: "outline 0.15s" }}>
+        <div key={p.id} draggable onDragStart={onDragStart(realIdx)} onDragOver={(e) => { e.preventDefault(); const rect = e.currentTarget.getBoundingClientRect(); const mid = rect.top + rect.height / 2; document.querySelectorAll(".drag-insert-before,.drag-insert-after").forEach(el => el.classList.remove("drag-insert-before", "drag-insert-after")); e.currentTarget.classList.add(e.clientY < mid ? "drag-insert-before" : "drag-insert-after"); }} onDragLeave={(e) => e.currentTarget.classList.remove("drag-insert-before", "drag-insert-after")} onDrop={(e) => { document.querySelectorAll(".drag-insert-before,.drag-insert-after").forEach(el => el.classList.remove("drag-insert-before", "drag-insert-after")); onDrop(realIdx)(e); }} onDragEnd={onDragEnd} style={{ marginBottom: 16, padding: "16px 18px", background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, borderLeft: `5px solid ${pColor}`, transition: "outline 0.15s" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <div style={{ color: "#ced4da", cursor: "grab", flexShrink: 0 }}><GripIcon size={14} /></div>
@@ -2297,11 +2299,18 @@ function App() {
   const visibleProjects = useMemo(() => { if (showDoneProj) return projects; return projects.filter((p) => !(p.tasks.length > 0 && p.tasks.every((t) => t.done))); }, [projects, showDoneProj]);
 
   // Project drag handlers — use ref to avoid re-render on drag start
+  const clearDragClasses = () => document.querySelectorAll(".drag-insert-before,.drag-insert-after,.drag-over").forEach(el => { el.classList.remove("drag-insert-before", "drag-insert-after", "drag-over"); });
   const handleProjDragStart = (idx) => (e) => { dragProjIdxRef.current = idx; e.dataTransfer.effectAllowed = "move"; };
-  const handleProjDragOver = (idx) => (e) => { e.preventDefault(); e.currentTarget.classList.add("drag-over"); };
-  const handleProjDragLeave = (e) => { e.currentTarget.classList.remove("drag-over"); };
+  const handleProjDragOver = (idx) => (e) => {
+    e.preventDefault();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const mid = rect.top + rect.height / 2;
+    clearDragClasses();
+    e.currentTarget.classList.add(e.clientY < mid ? "drag-insert-before" : "drag-insert-after");
+  };
+  const handleProjDragLeave = (e) => { e.currentTarget.classList.remove("drag-insert-before", "drag-insert-after"); };
   const handleProjDrop = (idx) => (e) => {
-    e.preventDefault(); e.currentTarget.classList.remove("drag-over");
+    e.preventDefault(); clearDragClasses();
     if (dragProjIdxRef.current === null || dragProjIdxRef.current === idx) return;
     const newProjects = [...projects];
     const [moved] = newProjects.splice(dragProjIdxRef.current, 1);
@@ -2310,7 +2319,7 @@ function App() {
     dragProjIdxRef.current = null;
     setDragProjIdx(null);
   };
-  const handleProjDragEnd = () => { dragProjIdxRef.current = null; setDragProjIdx(null); document.querySelectorAll(".drag-over").forEach(el => el.classList.remove("drag-over")); };
+  const handleProjDragEnd = () => { dragProjIdxRef.current = null; setDragProjIdx(null); clearDragClasses(); };
 
   if (loading) return <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", fontFamily: "'DM Sans', 'Noto Sans SC', sans-serif", color: "#868e96" }}>加载中…</div>;
 
