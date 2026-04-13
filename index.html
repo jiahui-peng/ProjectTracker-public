@@ -1212,7 +1212,8 @@ function ProjectCard({ project, onUpdate, onDelete, projIdx, onDragStart, onDrag
           {!projDragging && <button onClick={onDelete} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><Trash size={16} /></button>}
         </div>
       </div>
-      {!projDragging && collapsed && (
+      <div style={{ display: projDragging ? "none" : "block" }}>
+      {collapsed && (
         <div style={{ marginTop: 10, padding: "8px 12px", background: "#f8f9fa", borderRadius: 6, fontSize: 12, color: "#495057", display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ width: 80 }}><ProgressBar value={progress} height={4} /></div>
           {highPri > 0 && <span style={{ color: PRIORITY_COLORS.high, fontWeight: 500 }}>{highPri} 高优</span>}
@@ -1221,7 +1222,7 @@ function ProjectCard({ project, onUpdate, onDelete, projIdx, onDragStart, onDrag
           {total === 0 && <span style={{ color: "#adb5bd" }}>暂无任务</span>}
         </div>
       )}
-      {!projDragging && !collapsed && (<>
+      {!collapsed && (<>
         <div style={{ marginBottom: 12 }}><ProgressBar value={progress} height={5} /></div>
         {(highPri > 0 || overdueN > 0) && <div style={{ display: "flex", gap: 12, marginBottom: 12 }}>{highPri > 0 && <span style={{ fontSize: 11, color: PRIORITY_COLORS.high, fontWeight: 500 }}>{highPri} 个高优先级</span>}{overdueN > 0 && <span style={{ fontSize: 11, color: "#E03131", fontWeight: 500 }}>{overdueN} 个已过期</span>}</div>}
         {sortedTasks.map((t, ti) => {
@@ -1238,6 +1239,7 @@ function ProjectCard({ project, onUpdate, onDelete, projIdx, onDragStart, onDrag
         })}
         <button onClick={() => onUpdate({ ...project, tasks: [...project.tasks, emptyTask()] })} style={{ background: "none", border: "1px dashed #dee2e6", borderRadius: 6, padding: "8px 0", width: "100%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 13, color: "#adb5bd", marginTop: 8, fontFamily: "inherit" }} onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#868e96"; e.currentTarget.style.color = "#868e96"; }} onMouseLeave={(e) => { e.currentTarget.style.borderColor = "#dee2e6"; e.currentTarget.style.color = "#adb5bd"; }}><Plus size={14} /> 添加任务</button>
       </>)}
+      </div>
     </div>
   );
 }
@@ -1823,7 +1825,7 @@ function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask,
             </div>
             <div style={{ fontSize: 12, color: "#868e96" }}>{done}/{total}{!projDragging && <span style={{ fontWeight: 600, color: rate === 100 ? "#2B8A3E" : "#343a40", marginLeft: 4 }}>{rate}%</span>}</div>
           </div>
-          {!projDragging && <>
+          <div style={{ display: projDragging ? "none" : "block" }}>
           <div style={{ marginBottom: 12 }}><ProgressBar value={rate} height={4} /></div>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             {sortedTasks.map((t) => {
@@ -1843,7 +1845,7 @@ function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask,
             {sortedTasks.length === 0 && <span style={{ fontSize: 12, color: "#ced4da" }}>{total === 0 ? "暂无任务" : "无未完成任务"}</span>}
           </div>
           <button onClick={() => onUpdateProject({ ...p, tasks: [...p.tasks, emptyTask()] })} style={{ background: "none", border: "1px dashed #dee2e6", borderRadius: 6, padding: "6px 0", width: "100%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 4, fontSize: 12, color: "#adb5bd", marginTop: 8, fontFamily: "inherit" }} onMouseEnter={e => { e.currentTarget.style.borderColor = "#868e96"; e.currentTarget.style.color = "#868e96"; }} onMouseLeave={e => { e.currentTarget.style.borderColor = "#dee2e6"; e.currentTarget.style.color = "#adb5bd"; }}><Plus size={12} /> 添加任务</button>
-          </>}
+          </div>
         </div>
       );
     })}
