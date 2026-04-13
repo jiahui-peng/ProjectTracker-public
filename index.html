@@ -1245,12 +1245,18 @@ function TaskDetailModal({ task, onClose, onToggle }) {
 }
 
 // ─── Task List View (unified: today / week / all with inline controls) ───
-function TaskListView({ projects, projectIndexMap, onToggleTask }) {
+function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, taskCustomOrder, onSaveCustomOrder }) {
   const [mode, setMode] = useState("today");
   const [sortBy, setSortBy] = useState("dueDate");
   const [showDone, setShowDone] = useState(false);
   const [filterTag, setFilterTag] = useState("");
   const [detailTask, setDetailTask] = useState(null);
+  const [dragIdx, setDragIdx] = useState(null);
+  const [addingTask, setAddingTask] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [selProjectId, setSelProjectId] = useState("");
+  const [creatingNew, setCreatingNew] = useState(false);
+  const [newProjName, setNewProjName] = useState("");
 
   const allTasks = useMemo(() => {
     const tasks = [];
@@ -1303,7 +1309,17 @@ function TaskListView({ projects, projectIndexMap, onToggleTask }) {
   const sorted = useMemo(() => {
     const arr = [...filtered];
     const priorityOrder = { high: 0, medium: 1, low: 2 };
-    if (sortBy === "dueDate") arr.sort((a, b) => {
+    if (sortBy === "custom") {
+      const order = (taskCustomOrder || {})[mode] || [];
+      const orderMap = {};
+      order.forEach((id, i) => { orderMap[id] = i; });
+      arr.sort((a, b) => {
+        const ai = orderMap[a.id] !== undefined ? orderMap[a.id] : 9999;
+        const bi = orderMap[b.id] !== undefined ? orderMap[b.id] : 9999;
+        if (ai !== bi) return ai - bi;
+        return 0;
+      });
+    } else if (sortBy === "dueDate") arr.sort((a, b) => {
       if (a.done !== b.done) return a.done ? 1 : -1;
       return (a.dueDate || "9999").localeCompare(b.dueDate || "9999");
     });
@@ -1326,7 +1342,35 @@ function TaskListView({ projects, projectIndexMap, onToggleTask }) {
       return ao - bo;
     });
     return arr;
-  }, [filtered, sortBy]);
+  }, [filtered, sortBy, taskCustomOrder, mode]);
+
+  const handleDragStart = (idx) => (e) => { setDragIdx(idx); e.dataTransfer.effectAllowed = "move"; };
+  const handleDragOver = (e) => { e.preventDefault(); e.currentTarget.classList.add("task-drag-over"); };
+  const handleDragLeave = (e) => { e.currentTarget.classList.remove("task-drag-over"); };
+  const handleDrop = (idx) => (e) => {
+    e.preventDefault(); e.currentTarget.classList.remove("task-drag-over");
+    if (dragIdx === null || dragIdx === idx) return;
+    const ids = sorted.map(t => t.id);
+    const [moved] = ids.splice(dragIdx, 1);
+    ids.splice(idx, 0, moved);
+    onSaveCustomOrder(mode, ids);
+    setSortBy("custom");
+    setDragIdx(null);
+  };
+  const handleDragEnd = () => { setDragIdx(null); };
+
+  const handleSubmitTask = () => {
+    if (!newTitle.trim()) return;
+    const task = { ...emptyTask(), title: newTitle.trim(), dueDate: mode !== "all" ? toDS(new Date()) : "" };
+    if (creatingNew) {
+      if (!newProjName.trim()) return;
+      onAddTask(null, task, newProjName.trim());
+    } else {
+      if (!selProjectId) return;
+      onAddTask(selProjectId, task);
+    }
+    setNewTitle(""); setAddingTask(false); setCreatingNew(false); setNewProjName("");
+  };
 
   const fmtDate = (d) => { if (!d) return "—"; const dt = new Date(d + "T00:00:00"); return `${dt.getMonth()+1}/${dt.getDate()}`; };
 
@@ -1348,6 +1392,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask }) {
             <option value="project">按项目</option>
             <option value="tag">按标签</option>
             <option value="status">按状态</option>
+            <option value="custom">自定义</option>
           </select>
         </div>
       </div>
@@ -1360,9 +1405,10 @@ function TaskListView({ projects, projectIndexMap, onToggleTask }) {
         </div>
       )}
       <div style={{ fontSize: 12, color: "#adb5bd", marginBottom: 10 }}>{sorted.length} 个任务</div>
-      {sorted.length === 0 && <div style={{ textAlign: "center", padding: "32px 0", color: "#ced4da", fontSize: 13 }}>{mode === "today" ? "今天没有待办任务 🎉" : mode === "week" ? "本周没有待办任务" : "暂无任务"}</div>}
-      {sorted.map(t => (
-        <div key={t.id + t._pId} onClick={() => setDetailTask(t)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px", borderBottom: "1px solid #f8f9fa", cursor: "pointer", opacity: t.done ? 0.5 : 1, transition: "background 0.1s" }} onMouseEnter={e => e.currentTarget.style.background = "#fafafa"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+      {sorted.length === 0 && !addingTask && <div style={{ textAlign: "center", padding: "32px 0", color: "#ced4da", fontSize: 13 }}>{mode === "today" ? "今天没有待办任务 🎉" : mode === "week" ? "本周没有待办任务" : "暂无任务"}</div>}
+      {sorted.map((t, idx) => (
+        <div key={t.id + t._pId} draggable onDragStart={handleDragStart(idx)} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop(idx)} onDragEnd={handleDragEnd} onClick={() => setDetailTask(t)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px", borderBottom: "1px solid #f8f9fa", cursor: "grab", opacity: dragIdx === idx ? 0.4 : (t.done ? 0.5 : 1), transition: "background 0.1s, opacity 0.15s" }} onMouseEnter={e => { if (dragIdx === null) e.currentTarget.style.background = "#fafafa"; }} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+          <div style={{ color: "#ced4da", cursor: "grab", flexShrink: 0 }}><GripIcon size={14} /></div>
           <div style={{ width: 4, height: 32, borderRadius: 2, background: t._barColor, flexShrink: 0 }} />
           <Checkbox checked={t.done} onChange={() => onToggleTask(t._pId, t.id)} size={16} />
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -1379,6 +1425,33 @@ function TaskListView({ projects, projectIndexMap, onToggleTask }) {
           </div>
         </div>
       ))}
+      {addingTask ? (
+        <div style={{ padding: "12px 8px", borderBottom: "1px solid #f8f9fa" }}>
+          <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+            <input value={newTitle} onChange={e => setNewTitle(e.target.value)} onKeyDown={e => { if (e.key === "Enter") handleSubmitTask(); if (e.key === "Escape") { setAddingTask(false); setNewTitle(""); setCreatingNew(false); setNewProjName(""); } }} placeholder="任务名称…" autoFocus style={{ flex: 1, border: "1px solid #e9ecef", borderRadius: 6, padding: "8px 12px", fontSize: 13, outline: "none", fontFamily: "inherit" }} />
+          </div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            {!creatingNew ? (
+              <select value={selProjectId} onChange={e => { if (e.target.value === "__new__") { setCreatingNew(true); setNewProjName(""); } else setSelProjectId(e.target.value); }} style={{ border: "1px solid #e9ecef", borderRadius: 6, padding: "6px 10px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057", background: "#fff", maxWidth: 200 }}>
+                {projects.map(p => <option key={p.id} value={p.id}>{p.name || "未命名项目"}</option>)}
+                <option value="__new__">+ 新建项目</option>
+              </select>
+            ) : (
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <input value={newProjName} onChange={e => setNewProjName(e.target.value)} placeholder="新项目名称…" onKeyDown={e => { if (e.key === "Enter") handleSubmitTask(); if (e.key === "Escape") setCreatingNew(false); }} style={{ border: "1px solid #e9ecef", borderRadius: 6, padding: "6px 10px", fontSize: 12, outline: "none", fontFamily: "inherit", width: 160 }} />
+                <button onClick={() => { setCreatingNew(false); if (projects.length > 0) setSelProjectId(projects[0].id); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 11, color: "#868e96", whiteSpace: "nowrap" }}>取消新建</button>
+              </div>
+            )}
+            {mode !== "all" && <span style={{ fontSize: 11, color: "#adb5bd" }}>截止: 今天</span>}
+            <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+              <button onClick={handleSubmitTask} style={{ background: "#343a40", color: "#fff", border: "none", borderRadius: 6, padding: "6px 16px", fontSize: 12, cursor: "pointer", fontFamily: "inherit", fontWeight: 500 }}>添加</button>
+              <button onClick={() => { setAddingTask(false); setCreatingNew(false); setNewTitle(""); setNewProjName(""); }} style={{ background: "#f8f9fa", color: "#868e96", border: "1px solid #e9ecef", borderRadius: 6, padding: "6px 12px", fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>取消</button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <button onClick={() => { setAddingTask(true); if (projects.length > 0 && !selProjectId) setSelProjectId(projects[0].id); }} style={{ background: "none", border: "1px dashed #dee2e6", borderRadius: 6, padding: "8px 0", width: "100%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 13, color: "#adb5bd", marginTop: 8, fontFamily: "inherit" }} onMouseEnter={e => { e.currentTarget.style.borderColor = "#868e96"; e.currentTarget.style.color = "#868e96"; }} onMouseLeave={e => { e.currentTarget.style.borderColor = "#dee2e6"; e.currentTarget.style.color = "#adb5bd"; }}><Plus size={14} /> 添加任务</button>
+      )}
       {detailTask && <TaskDetailModal task={detailTask} onClose={() => setDetailTask(null)} onToggle={() => { onToggleTask(detailTask._pId, detailTask.id); setDetailTask(null); }} />}
     </div>
   );
@@ -1944,6 +2017,7 @@ function App() {
   const [showDoneTask, setShowDoneTask] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragProjIdx, setDragProjIdx] = useState(null);
+  const [taskCustomOrder, setTaskCustomOrder] = useState({});
 
   useEffect(() => { Promise.resolve(loadData()).then((data) => {
     if (data?.projects) {
@@ -1960,6 +2034,7 @@ function App() {
       setProjects(migrated);
     }
     if (data?.trash) setTrash(data.trash);
+    if (data?.taskCustomOrder) setTaskCustomOrder(data.taskCustomOrder);
     const merged = { ...DEFAULT_SETTINGS, ...(data?.settings || {}) };
     // Migrate old view keys to new ones
     if (["today", "week", "alltasks"].includes(merged.defaultView)) merged.defaultView = "tasks";
@@ -1967,7 +2042,7 @@ function App() {
     setView(merged.defaultView);
     setLoading(false);
   }); }, []);
-  useEffect(() => { if (!loading) saveData({ projects, trash, settings }); }, [projects, trash, settings, loading]);
+  useEffect(() => { if (!loading) saveData({ projects, trash, settings, taskCustomOrder }); }, [projects, trash, settings, taskCustomOrder, loading]);
 
   const projectIndexMap = useMemo(() => { const m = {}; projects.forEach((p, i) => { m[p.id] = i; }); return m; }, [projects]);
   const addToTrash = (type, item, projectId, projectName) => setTrash((prev) => [{ _trashId: uid(), type, item, projectId, projectName, deletedAt: Date.now() }, ...prev]);
@@ -2032,7 +2107,7 @@ function App() {
       </div>
 
       {view === "tasks" ? (
-        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} />
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const used = new Set(updated.map(p => p.hue).filter(h => typeof h === "number")); let hue = PROJECT_HUES.find(h => !used.has(h)); if (hue == null) hue = PROJECT_HUES[updated.length % PROJECT_HUES.length]; const np = { ...emptyProject(), hue, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} />
       ) : view === "list" ? (<>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", gap: 4 }}>
@@ -2071,7 +2146,7 @@ function App() {
       ) : view === "stats" ? (
         <StatsView projects={projects} projectIndexMap={projectIndexMap} />
       ) : (
-        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} />
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const used = new Set(updated.map(p => p.hue).filter(h => typeof h === "number")); let hue = PROJECT_HUES.find(h => !used.has(h)); if (hue == null) hue = PROJECT_HUES[updated.length % PROJECT_HUES.length]; const np = { ...emptyProject(), hue, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} />
       )}
 
       <RecycleBin trash={trash} onRestore={restoreItem} onPermDelete={permDelete} onClear={clearTrash} />
