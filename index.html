@@ -868,14 +868,14 @@ const fmtTime = (ts) => { const d = new Date(ts); return `${d.getMonth()+1}/${d.
 const toDS = (d) => { const dt = typeof d === "string" ? new Date(d + "T00:00:00") : d; return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,"0")}-${String(dt.getDate()).padStart(2,"0")}`; };
 const diffDays = (a, b) => Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
 
-const PROJECT_HUES = [215, 340, 155, 28, 270, 180, 8, 130, 290, 50, 195, 315, 95, 355, 240, 165, 42, 110, 260, 72];
+const PROJECT_HUES = [0, 22, 45, 68, 90, 120, 150, 180, 200, 220, 245, 270, 295, 320, 340, 355];
 const TASK_VARIANTS = [
-  { s: 70, l: 52 }, { s: 55, l: 62 }, { s: 75, l: 42 }, { s: 45, l: 72 },
-  { s: 65, l: 48 }, { s: 50, l: 58 }, { s: 80, l: 38 }, { s: 40, l: 78 },
+  { s: 50, l: 60 }, { s: 40, l: 68 }, { s: 55, l: 55 }, { s: 35, l: 73 },
+  { s: 48, l: 58 }, { s: 38, l: 65 }, { s: 52, l: 52 }, { s: 30, l: 78 },
 ];
 const hsl = (h, s, l) => `hsl(${h}, ${s}%, ${l}%)`;
 const getAutoTaskColor = (projHue, taskIdx) => { const v = TASK_VARIANTS[taskIdx % TASK_VARIANTS.length]; return hsl(projHue, v.s, v.l); };
-const getProjectColor = (projHue) => hsl(projHue, 70, 52);
+const getProjectColor = (projHue) => hsl(projHue, 48, 62);
 // Resolve a project's hue: prefer stored project.hue, fall back to index-based for unmigrated data.
 const projectHueOf = (project, fallbackIdx) => (project && typeof project.hue === "number") ? project.hue : PROJECT_HUES[fallbackIdx % PROJECT_HUES.length];
 const parseHSL = (str) => { if (!str) return null; const m = str.match(/hsl\((\d+),\s*(\d+)%,\s*(\d+)%\)/); return m ? { h: +m[1], s: +m[2], l: +m[3] } : null; };
@@ -1170,9 +1170,9 @@ function ProjectCard({ project, onUpdate, onDelete, projIdx, onDragStart, onDrag
             <div style={{ width: 14, height: 14, borderRadius: "50%", background: color, border: "1px solid rgba(0,0,0,0.12)", boxShadow: huePickerOpen ? "0 0 0 2px rgba(26,26,26,0.15)" : "none" }} />
           </button>
           {huePickerOpen && (
-            <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", top: "100%", right: 0, marginTop: 6, background: "#fff", border: "1px solid #e9ecef", borderRadius: 8, padding: 8, display: "grid", gridTemplateColumns: "repeat(5, 22px)", gap: 6, zIndex: 200, boxShadow: "0 8px 24px rgba(0,0,0,0.12)" }}>
+            <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", top: "100%", right: 0, marginTop: 6, background: "#fff", border: "1px solid #e9ecef", borderRadius: 8, padding: 8, display: "grid", gridTemplateColumns: "repeat(4, 22px)", gap: 6, zIndex: 200, boxShadow: "0 8px 24px rgba(0,0,0,0.12)" }}>
               {PROJECT_HUES.map((h) => (
-                <button key={h} onClick={() => { onUpdate({ ...project, hue: h }); setHuePickerOpen(false); }} title={`H:${h}`} style={{ width: 22, height: 22, borderRadius: "50%", background: hsl(h, 70, 52), border: project.hue === h ? "2px solid #1a1a1a" : "1px solid rgba(0,0,0,0.12)", cursor: "pointer", padding: 0, transition: "transform 0.1s" }} onMouseEnter={(e) => e.currentTarget.style.transform = "scale(1.15)"} onMouseLeave={(e) => e.currentTarget.style.transform = "scale(1)"} />
+                <button key={h} onClick={() => { onUpdate({ ...project, hue: h }); setHuePickerOpen(false); }} title={`H:${h}`} style={{ width: 22, height: 22, borderRadius: "50%", background: hsl(h, 48, 62), border: project.hue === h ? "2px solid #1a1a1a" : "1px solid rgba(0,0,0,0.12)", cursor: "pointer", padding: 0, transition: "transform 0.1s" }} onMouseEnter={(e) => e.currentTarget.style.transform = "scale(1.15)"} onMouseLeave={(e) => e.currentTarget.style.transform = "scale(1)"} />
               ))}
             </div>
           )}
