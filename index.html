@@ -1245,8 +1245,8 @@ function TaskDetailModal({ task, onClose, onToggle }) {
 }
 
 // ─── Task List View (unified: today / week / all with inline controls) ───
-function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, taskCustomOrder, onSaveCustomOrder }) {
-  const [mode, setMode] = useState("today");
+function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, taskCustomOrder, onSaveCustomOrder, focusMemo, onFocusMemoChange }) {
+  const [mode, setMode] = useState("focus");
   const [sortBy, setSortBy] = useState("dueDate");
   const [showDone, setShowDone] = useState(false);
   const [filterTag, setFilterTag] = useState("");
@@ -1380,11 +1380,11 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
     <div style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "20px 24px", marginBottom: 16 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14, flexWrap: "wrap", gap: 10 }}>
         <div style={{ display: "flex", gap: 4 }}>
-          {[["today", "今日"], ["week", "本周"], ["all", "所有"]].map(([k, l]) => (
+          {[["focus", "近日主题"], ["today", "今日"], ["week", "本周"], ["all", "所有"]].map(([k, l]) => (
             <button key={k} onClick={() => setMode(k)} style={{ background: mode === k ? "#343a40" : "transparent", color: mode === k ? "#fff" : "#868e96", border: "none", borderRadius: 5, padding: "5px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", transition: "all 0.15s", fontFamily: "inherit" }}>{l}</button>
           ))}
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        {mode !== "focus" && <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#868e96", cursor: "pointer", userSelect: "none" }}>
             <input type="checkbox" checked={showDone} onChange={() => setShowDone(!showDone)} style={{ accentColor: "#343a40" }} /> 已完成
           </label>
@@ -1396,8 +1396,13 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
             <option value="status">按状态</option>
             <option value="custom">自定义</option>
           </select>
-        </div>
+        </div>}
       </div>
+      {mode === "focus" ? (
+        <div>
+          <textarea value={focusMemo} onChange={e => onFocusMemoChange(e.target.value)} placeholder="写下近期最重要的事情、重点方向…" style={{ width: "100%", minHeight: 200, border: "1px solid #e9ecef", borderRadius: 8, padding: "14px 16px", fontSize: 14, lineHeight: 1.8, outline: "none", fontFamily: "inherit", color: "#212529", background: "#fafafa", resize: "vertical" }} />
+        </div>
+      ) : (<>
       {allTags.length > 0 && (
         <div style={{ display: "flex", gap: 4, marginBottom: 14, flexWrap: "wrap" }}>
           <button onClick={() => setFilterTag("")} style={{ padding: "2px 10px", borderRadius: 3, border: !filterTag ? "1px solid #343a40" : "1px solid #e9ecef", background: !filterTag ? "#343a40" : "#fff", color: !filterTag ? "#fff" : "#868e96", fontSize: 11, cursor: "pointer", fontFamily: "inherit" }}>全部</button>
@@ -1459,6 +1464,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
         <button onClick={() => { setAddingTask(true); setNewDueDate(toDS(new Date())); setNewStartDate(""); if (projects.length > 0 && !selProjectId) setSelProjectId(projects[0].id); }} style={{ background: "none", border: "1px dashed #dee2e6", borderRadius: 6, padding: "8px 0", width: "100%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 13, color: "#adb5bd", marginTop: 8, fontFamily: "inherit" }} onMouseEnter={e => { e.currentTarget.style.borderColor = "#868e96"; e.currentTarget.style.color = "#868e96"; }} onMouseLeave={e => { e.currentTarget.style.borderColor = "#dee2e6"; e.currentTarget.style.color = "#adb5bd"; }}><Plus size={14} /> 添加任务</button>
       )}
       {detailTask && <TaskDetailModal task={detailTask} onClose={() => setDetailTask(null)} onToggle={() => { onToggleTask(detailTask._pId, detailTask.id); setDetailTask(null); }} />}
+      </>)}
     </div>
   );
 }
@@ -2024,6 +2030,7 @@ function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragProjIdx, setDragProjIdx] = useState(null);
   const [taskCustomOrder, setTaskCustomOrder] = useState({});
+  const [focusMemo, setFocusMemo] = useState("");
 
   useEffect(() => { Promise.resolve(loadData()).then((data) => {
     if (data?.projects) {
@@ -2041,6 +2048,7 @@ function App() {
     }
     if (data?.trash) setTrash(data.trash);
     if (data?.taskCustomOrder) setTaskCustomOrder(data.taskCustomOrder);
+    if (data?.focusMemo) setFocusMemo(data.focusMemo);
     const merged = { ...DEFAULT_SETTINGS, ...(data?.settings || {}) };
     // Migrate old view keys to new ones
     if (["today", "week", "alltasks"].includes(merged.defaultView)) merged.defaultView = "tasks";
@@ -2048,7 +2056,7 @@ function App() {
     setView(merged.defaultView);
     setLoading(false);
   }); }, []);
-  useEffect(() => { if (!loading) saveData({ projects, trash, settings, taskCustomOrder }); }, [projects, trash, settings, taskCustomOrder, loading]);
+  useEffect(() => { if (!loading) saveData({ projects, trash, settings, taskCustomOrder, focusMemo }); }, [projects, trash, settings, taskCustomOrder, focusMemo, loading]);
 
   const projectIndexMap = useMemo(() => { const m = {}; projects.forEach((p, i) => { m[p.id] = i; }); return m; }, [projects]);
   const addToTrash = (type, item, projectId, projectName) => setTrash((prev) => [{ _trashId: uid(), type, item, projectId, projectName, deletedAt: Date.now() }, ...prev]);
@@ -2113,7 +2121,7 @@ function App() {
       </div>
 
       {view === "tasks" ? (
-        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const used = new Set(updated.map(p => p.hue).filter(h => typeof h === "number")); let hue = PROJECT_HUES.find(h => !used.has(h)); if (hue == null) hue = PROJECT_HUES[updated.length % PROJECT_HUES.length]; const np = { ...emptyProject(), hue, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} />
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const used = new Set(updated.map(p => p.hue).filter(h => typeof h === "number")); let hue = PROJECT_HUES.find(h => !used.has(h)); if (hue == null) hue = PROJECT_HUES[updated.length % PROJECT_HUES.length]; const np = { ...emptyProject(), hue, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} />
       ) : view === "list" ? (<>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", gap: 4 }}>
@@ -2152,7 +2160,7 @@ function App() {
       ) : view === "stats" ? (
         <StatsView projects={projects} projectIndexMap={projectIndexMap} />
       ) : (
-        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const used = new Set(updated.map(p => p.hue).filter(h => typeof h === "number")); let hue = PROJECT_HUES.find(h => !used.has(h)); if (hue == null) hue = PROJECT_HUES[updated.length % PROJECT_HUES.length]; const np = { ...emptyProject(), hue, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} />
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const used = new Set(updated.map(p => p.hue).filter(h => typeof h === "number")); let hue = PROJECT_HUES.find(h => !used.has(h)); if (hue == null) hue = PROJECT_HUES[updated.length % PROJECT_HUES.length]; const np = { ...emptyProject(), hue, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} />
       )}
 
       <RecycleBin trash={trash} onRestore={restoreItem} onPermDelete={permDelete} onClear={clearTrash} />
