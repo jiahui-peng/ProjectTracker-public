@@ -1257,6 +1257,8 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
   const [selProjectId, setSelProjectId] = useState("");
   const [creatingNew, setCreatingNew] = useState(false);
   const [newProjName, setNewProjName] = useState("");
+  const [newStartDate, setNewStartDate] = useState("");
+  const [newDueDate, setNewDueDate] = useState("");
 
   const allTasks = useMemo(() => {
     const tasks = [];
@@ -1361,7 +1363,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
 
   const handleSubmitTask = () => {
     if (!newTitle.trim()) return;
-    const task = { ...emptyTask(), title: newTitle.trim(), dueDate: mode !== "all" ? toDS(new Date()) : "" };
+    const task = { ...emptyTask(), title: newTitle.trim(), startDate: newStartDate, dueDate: newDueDate };
     if (creatingNew) {
       if (!newProjName.trim()) return;
       onAddTask(null, task, newProjName.trim());
@@ -1369,7 +1371,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
       if (!selProjectId) return;
       onAddTask(selProjectId, task);
     }
-    setNewTitle(""); setAddingTask(false); setCreatingNew(false); setNewProjName("");
+    setNewTitle(""); setAddingTask(false); setCreatingNew(false); setNewProjName(""); setNewStartDate(""); setNewDueDate("");
   };
 
   const fmtDate = (d) => { if (!d) return "—"; const dt = new Date(d + "T00:00:00"); return `${dt.getMonth()+1}/${dt.getDate()}`; };
@@ -1428,7 +1430,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
       {addingTask ? (
         <div style={{ padding: "12px 8px", borderBottom: "1px solid #f8f9fa" }}>
           <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-            <input value={newTitle} onChange={e => setNewTitle(e.target.value)} onKeyDown={e => { if (e.key === "Enter") handleSubmitTask(); if (e.key === "Escape") { setAddingTask(false); setNewTitle(""); setCreatingNew(false); setNewProjName(""); } }} placeholder="任务名称…" autoFocus style={{ flex: 1, border: "1px solid #e9ecef", borderRadius: 6, padding: "8px 12px", fontSize: 13, outline: "none", fontFamily: "inherit" }} />
+            <input value={newTitle} onChange={e => setNewTitle(e.target.value)} onKeyDown={e => { if (e.key === "Enter") handleSubmitTask(); if (e.key === "Escape") { setAddingTask(false); setNewTitle(""); setCreatingNew(false); setNewProjName(""); setNewStartDate(""); setNewDueDate(""); } }} placeholder="任务名称…" autoFocus style={{ flex: 1, border: "1px solid #e9ecef", borderRadius: 6, padding: "8px 12px", fontSize: 13, outline: "none", fontFamily: "inherit" }} />
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             {!creatingNew ? (
@@ -1442,15 +1444,19 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
                 <button onClick={() => { setCreatingNew(false); if (projects.length > 0) setSelProjectId(projects[0].id); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 11, color: "#868e96", whiteSpace: "nowrap" }}>取消新建</button>
               </div>
             )}
-            {mode !== "all" && <span style={{ fontSize: 11, color: "#adb5bd" }}>截止: 今天</span>}
+            <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#868e96" }}>
+              <span style={{ color: "#adb5bd" }}>起始</span><input type="date" value={newStartDate} onChange={e => setNewStartDate(e.target.value)} style={{ border: "1px solid #e9ecef", borderRadius: 3, outline: "none", fontSize: 11, padding: "2px 4px", color: "#495057", background: "transparent", fontFamily: "inherit" }} />
+              <ArrowRight size={12} stroke="#ced4da" />
+              <span style={{ color: "#adb5bd" }}>截止</span><input type="date" value={newDueDate} onChange={e => setNewDueDate(e.target.value)} style={{ border: "1px solid #e9ecef", borderRadius: 3, outline: "none", fontSize: 11, padding: "2px 4px", color: "#495057", background: "transparent", fontFamily: "inherit" }} />
+            </div>
             <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
               <button onClick={handleSubmitTask} style={{ background: "#343a40", color: "#fff", border: "none", borderRadius: 6, padding: "6px 16px", fontSize: 12, cursor: "pointer", fontFamily: "inherit", fontWeight: 500 }}>添加</button>
-              <button onClick={() => { setAddingTask(false); setCreatingNew(false); setNewTitle(""); setNewProjName(""); }} style={{ background: "#f8f9fa", color: "#868e96", border: "1px solid #e9ecef", borderRadius: 6, padding: "6px 12px", fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>取消</button>
+              <button onClick={() => { setAddingTask(false); setCreatingNew(false); setNewTitle(""); setNewProjName(""); setNewStartDate(""); setNewDueDate(""); }} style={{ background: "#f8f9fa", color: "#868e96", border: "1px solid #e9ecef", borderRadius: 6, padding: "6px 12px", fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>取消</button>
             </div>
           </div>
         </div>
       ) : (
-        <button onClick={() => { setAddingTask(true); if (projects.length > 0 && !selProjectId) setSelProjectId(projects[0].id); }} style={{ background: "none", border: "1px dashed #dee2e6", borderRadius: 6, padding: "8px 0", width: "100%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 13, color: "#adb5bd", marginTop: 8, fontFamily: "inherit" }} onMouseEnter={e => { e.currentTarget.style.borderColor = "#868e96"; e.currentTarget.style.color = "#868e96"; }} onMouseLeave={e => { e.currentTarget.style.borderColor = "#dee2e6"; e.currentTarget.style.color = "#adb5bd"; }}><Plus size={14} /> 添加任务</button>
+        <button onClick={() => { setAddingTask(true); setNewDueDate(toDS(new Date())); setNewStartDate(""); if (projects.length > 0 && !selProjectId) setSelProjectId(projects[0].id); }} style={{ background: "none", border: "1px dashed #dee2e6", borderRadius: 6, padding: "8px 0", width: "100%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 13, color: "#adb5bd", marginTop: 8, fontFamily: "inherit" }} onMouseEnter={e => { e.currentTarget.style.borderColor = "#868e96"; e.currentTarget.style.color = "#868e96"; }} onMouseLeave={e => { e.currentTarget.style.borderColor = "#dee2e6"; e.currentTarget.style.color = "#adb5bd"; }}><Plus size={14} /> 添加任务</button>
       )}
       {detailTask && <TaskDetailModal task={detailTask} onClose={() => setDetailTask(null)} onToggle={() => { onToggleTask(detailTask._pId, detailTask.id); setDetailTask(null); }} />}
     </div>
