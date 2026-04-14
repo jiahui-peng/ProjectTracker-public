@@ -1521,9 +1521,9 @@ function FocusView({ focusMemo, onFocusMemoChange, focusNotes, onFocusNotesChang
 
 // ─── Task List View (unified: today / week / all with inline controls) ───
 
-function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, taskCustomOrder, onSaveCustomOrder, onSaveTask, onDeleteTask, onTrashSubtask }) {
+function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, taskCustomOrder, onSaveCustomOrder, taskSortBy, onSaveSortBy, onSaveTask, onDeleteTask, onTrashSubtask }) {
   const [mode, setMode] = useState("today");
-  const [sortBy, setSortBy] = useState("dueDate");
+  const [sortBy, setSortBy] = useState(() => (taskSortBy && taskSortBy["today"]) || "dueDate");
   const [showDone, setShowDone] = useState(false);
   const [filterTag, setFilterTag] = useState("");
   const [detailTask, setDetailTask] = useState(null);
@@ -1540,7 +1540,13 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
   const [newDueDate, setNewDueDate] = useState("");
 
   // Restore custom sort if saved custom order exists for this mode
-  useEffect(() => { if (mode !== "focus" && taskCustomOrder?.[mode]?.length > 0) setSortBy("custom"); }, [mode]);
+  useEffect(() => {
+    if (mode === "focus" || mode === "calendar") return;
+    const saved = taskSortBy && taskSortBy[mode];
+    if (saved) setSortBy(saved);
+    else if (taskCustomOrder?.[mode]?.length > 0) setSortBy("custom");
+    else setSortBy("dueDate");
+  }, [mode]);
 
   const allTasks = useMemo(() => {
     const tasks = [];
@@ -1632,7 +1638,8 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
     });
     else if (sortBy === "project") arr.sort((a, b) => {
       if (a.done !== b.done) return a.done ? 1 : -1;
-      return (a._pName || "").localeCompare(b._pName || "");
+      if (a._pIdx !== b._pIdx) return a._pIdx - b._pIdx;
+      return a._tIdx - b._tIdx;
     });
     else if (sortBy === "tag") arr.sort((a, b) => {
       if (a.done !== b.done) return a.done ? 1 : -1;
@@ -1692,7 +1699,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
           <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#868e96", cursor: "pointer", userSelect: "none" }}>
             <input type="checkbox" checked={showSubtasks} onChange={() => setShowSubtasks(!showSubtasks)} style={{ accentColor: "#343a40" }} /> 子任务
           </label>
-          <select value={sortBy} onChange={e => setSortBy(e.target.value)} style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "3px 8px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057", background: "#fff" }}>
+          <select value={sortBy} onChange={e => { setSortBy(e.target.value); if (onSaveSortBy) onSaveSortBy(mode, e.target.value); }} style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "3px 8px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057", background: "#fff" }}>
             <option value="dueDate">按截止日期</option>
             <option value="priority">按优先级</option>
             <option value="project">按项目</option>
@@ -2432,6 +2439,7 @@ function App() {
   const [dragProjIdx, setDragProjIdx] = useState(null);
   const dragProjIdxRef = useRef(null);
   const [taskCustomOrder, setTaskCustomOrder] = useState({});
+  const [taskSortBy, setTaskSortBy] = useState({});
   const [focusMemo, setFocusMemo] = useState("");
   const [gardenChargesUsed, setGardenChargesUsed] = useState(0);
   const [focusNotes, setFocusNotes] = useState([]);
@@ -2451,6 +2459,7 @@ function App() {
     }
     if (data?.trash) setTrash(data.trash);
     if (data?.taskCustomOrder) setTaskCustomOrder(data.taskCustomOrder);
+    if (data?.taskSortBy) setTaskSortBy(data.taskSortBy);
     if (data?.focusMemo) setFocusMemo(data.focusMemo);
     if (typeof data?.gardenChargesUsed === "number") setGardenChargesUsed(data.gardenChargesUsed);
     if (data?.focusNotes) setFocusNotes(data.focusNotes);
@@ -2461,7 +2470,7 @@ function App() {
     setView(merged.defaultView);
     setLoading(false);
   }); }, []);
-  useEffect(() => { if (!loading) saveData({ projects, trash, settings, taskCustomOrder, focusMemo, gardenChargesUsed, focusNotes }); }, [projects, trash, settings, taskCustomOrder, focusMemo, gardenChargesUsed, focusNotes, loading]);
+  useEffect(() => { if (!loading) saveData({ projects, trash, settings, taskCustomOrder, taskSortBy, focusMemo, gardenChargesUsed, focusNotes }); }, [projects, trash, settings, taskCustomOrder, taskSortBy, focusMemo, gardenChargesUsed, focusNotes, loading]);
 
   const projectIndexMap = useMemo(() => { const m = {}; projects.forEach((p, i) => { m[p.id] = i; }); return m; }, [projects]);
   const addToTrash = (type, item, projectId, projectName) => setTrash((prev) => [{ _trashId: uid(), type, item, projectId, projectName, deletedAt: Date.now() }, ...prev]);
@@ -2561,7 +2570,7 @@ function App() {
       {view === "focus" ? (
         <FocusView focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} focusNotes={focusNotes} onFocusNotesChange={setFocusNotes} onTrashNote={(note) => { addToTrash("focusNote", note); setFocusNotes(prev => prev.filter(n => n.id !== note.id)); }} />
       ) : view === "tasks" ? (
-        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||40}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onTrashSubtask={trashSubtask} />
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} taskSortBy={taskSortBy} onSaveSortBy={(m, sb) => setTaskSortBy(prev => ({ ...prev, [m]: sb }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||40}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onTrashSubtask={trashSubtask} />
       ) : view === "list" ? (<>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -2582,7 +2591,7 @@ function App() {
       </>) : view === "stats" ? (
         <StatsView projects={projects} projectIndexMap={projectIndexMap} gardenChargesUsed={gardenChargesUsed} onUseCharge={() => setGardenChargesUsed(n => n + 1)} />
       ) : (
-        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||40}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onTrashSubtask={trashSubtask} />
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} taskSortBy={taskSortBy} onSaveSortBy={(m, sb) => setTaskSortBy(prev => ({ ...prev, [m]: sb }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||40}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onTrashSubtask={trashSubtask} />
       )}
 
       <RecycleBin trash={trash} onRestore={restoreItem} onPermDelete={permDelete} onClear={clearTrash} />
