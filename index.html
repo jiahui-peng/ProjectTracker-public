@@ -2295,7 +2295,6 @@ function App() {
   const viewTabs = [
     ["tasks", <ClipboardIcon size={14} />, "任务"],
     ["list", <ListIcon size={14} />, "项目"],
-    ["calendar", <GridIcon size={14} />, "日历"],
     ["stats", <BarChartIcon size={14} />, "统计"],
   ];
 
@@ -2348,9 +2347,7 @@ function App() {
         )}
         {projects.length === 0 && <div style={{ textAlign: "center", padding: "60px 0", color: "#adb5bd" }}><div style={{ fontSize: 40, marginBottom: 12 }}>□</div><p style={{ fontSize: 14, margin: 0 }}>还没有项目</p><p style={{ fontSize: 12, marginTop: 4 }}>点击下方按钮开始</p></div>}
         <button onClick={addProject} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", padding: "14px 0", background: "#343a40", color: "#fff", border: "none", borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: "pointer", transition: "background 0.15s", fontFamily: "inherit", marginTop: 8 }} onMouseEnter={(e) => (e.currentTarget.style.background = "#212529")} onMouseLeave={(e) => (e.currentTarget.style.background = "#343a40")}><Plus size={16} /> 新建项目</button>
-      </>) : view === "calendar" ? (
-        <CalendarView projects={projects} onToggleTask={toggleTaskDone} projectIndexMap={projectIndexMap} />
-      ) : view === "stats" ? (
+      </>) : view === "stats" ? (
         <StatsView projects={projects} projectIndexMap={projectIndexMap} gardenChargesUsed={gardenChargesUsed} onUseCharge={() => setGardenChargesUsed(n => n + 1)} />
       ) : (
         <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||40}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} focusNotes={focusNotes} onFocusNotesChange={setFocusNotes} onTrashNote={(note) => { addToTrash("focusNote", note); setFocusNotes(prev => prev.filter(n => n.id !== note.id)); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} />
