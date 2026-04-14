@@ -1498,11 +1498,11 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
     <div style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "20px 24px", marginBottom: 16 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14, flexWrap: "wrap", gap: 10 }}>
         <div style={{ display: "flex", gap: 4 }}>
-          {[["focus", "近日主题"], ["today", "今日"], ["week", "本周"], ["all", "所有"]].map(([k, l]) => (
+          {[["focus", "近日主题"], ["today", "今日"], ["week", "本周"], ["all", "所有"], ["calendar", "日历"]].map(([k, l]) => (
             <button key={k} onClick={() => setMode(k)} style={{ background: mode === k ? "#343a40" : "transparent", color: mode === k ? "#fff" : "#868e96", border: "none", borderRadius: 5, padding: "5px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", transition: "all 0.15s", fontFamily: "inherit" }}>{l}</button>
           ))}
         </div>
-        {mode !== "focus" && <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        {mode !== "focus" && mode !== "calendar" && <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#868e96", cursor: "pointer", userSelect: "none" }}>
             <input type="checkbox" checked={showDone} onChange={() => setShowDone(!showDone)} style={{ accentColor: "#343a40" }} /> 已完成
           </label>
@@ -1591,7 +1591,9 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
             )}
           </div>
         );
-      })() : (<>
+      })() : mode === "calendar" ? (
+        <CalendarView projects={projects} onToggleTask={onToggleTask} projectIndexMap={projectIndexMap} />
+      ) : (<>
       {allTags.length > 0 && (
         <div style={{ display: "flex", gap: 4, marginBottom: 14, flexWrap: "wrap" }}>
           <button onClick={() => setFilterTag("")} style={{ padding: "2px 10px", borderRadius: 3, border: !filterTag ? "1px solid #343a40" : "1px solid #e9ecef", background: !filterTag ? "#343a40" : "#fff", color: !filterTag ? "#fff" : "#868e96", fontSize: 11, cursor: "pointer", fontFamily: "inherit" }}>全部</button>
