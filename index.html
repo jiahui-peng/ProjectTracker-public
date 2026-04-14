@@ -2496,7 +2496,7 @@ function App() {
   const saveTaskEdit = (origProjId, newProjId, updatedTask) => {
     setProjects(prev => {
       if (origProjId === newProjId) return prev.map(p => p.id === origProjId ? { ...p, tasks: p.tasks.map(t => t.id === updatedTask.id ? updatedTask : t) } : p);
-      return prev.map(p => { if (p.id === origProjId) return { ...p, tasks: p.tasks.filter(t => t.id !== updatedTask.id) }; if (p.id === newProjId) return { ...p, tasks: [updatedTask, ...p.tasks] }; return p; });
+      return prev.map(p => { if (p.id === origProjId) return { ...p, tasks: p.tasks.filter(t => t.id !== updatedTask.id) }; if (p.id === newProjId) return { ...p, tasks: [...p.tasks, updatedTask] }; return p; });
     });
   };
   const deleteTaskFromList = (projId, taskId) => {
