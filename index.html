@@ -20,6 +20,7 @@
   .drag-insert-after { box-shadow: 0 3px 0 0 #343a40 !important; }
   .dragging { opacity: 0.4; }
   .task-drag-over { background: #f0f0f0 !important; }
+  @media (max-width: 600px) { .pt-focus-note { width: 100% !important; min-width: 0 !important; } }
 
   /* ─── Password Gate ─── */
   .pt-login-gate { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%); padding: 20px; }
@@ -1443,7 +1444,7 @@ function FocusView({ focusMemo, onFocusMemoChange, focusNotes, onFocusNotesChang
       {active.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
           {active.map(note => (
-            <div key={note.id} style={{ background: FOCUS_COLORS[note.colorIdx % FOCUS_COLORS.length], borderRadius: 10, padding: "14px 16px", width: "calc(50% - 6px)", minWidth: 220, boxShadow: "0 2px 8px rgba(0,0,0,0.06)" }}>
+            <div key={note.id} className="pt-focus-note" style={{ background: FOCUS_COLORS[note.colorIdx % FOCUS_COLORS.length], borderRadius: 10, padding: "14px 16px", width: "calc(50% - 6px)", minWidth: 220, boxShadow: "0 2px 8px rgba(0,0,0,0.06)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
                 <span style={{ fontSize: 12, fontWeight: 600, color: "#495057" }}>{fmtNoteDate(note.createdAt)}</span>
                 <div style={{ display: "flex", gap: 4 }}>
