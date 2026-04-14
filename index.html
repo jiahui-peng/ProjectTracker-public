@@ -983,6 +983,24 @@ function Checkbox({ checked, onChange, size = 18 }) {
   return (<button onClick={(e) => { e.stopPropagation(); onChange(); }} style={{ width: size, height: size, minWidth: size, borderRadius: 4, border: checked ? "none" : "1.5px solid #bbb", background: checked ? "#343a40" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, transition: "all 0.15s" }}>{checked && <Check size={Math.round(size * 0.67)} stroke="#fff" strokeWidth="3" />}</button>);
 }
 
+// Task status: "todo" | "doing" | "done"
+const taskStatus = (t) => t.status || (t.done ? "done" : "todo");
+const taskIsDone = (t) => taskStatus(t) === "done";
+const nextStatus = (s) => s === "todo" ? "doing" : s === "doing" ? "done" : "todo";
+const STATUS_LABELS = { todo: "待完成", doing: "完成中", done: "已完成" };
+
+function TaskStatusIcon({ task, onChange, size = 18 }) {
+  const s = taskStatus(task);
+  const colors = { todo: "#ced4da", doing: "#F08C00", done: "#2B8A3E" };
+  return (
+    <button onClick={(e) => { e.stopPropagation(); onChange(); }} title={STATUS_LABELS[s]} style={{ width: size, height: size, minWidth: size, background: "none", border: "none", cursor: "pointer", padding: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      {s === "todo" && <svg width={size} height={size} viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="none" stroke="#ced4da" strokeWidth="1.8" /></svg>}
+      {s === "doing" && <svg width={size} height={size} viewBox="0 0 20 20"><path d="M7 5 L15 10 L7 15Z" fill="#F08C00" /></svg>}
+      {s === "done" && <svg width={size} height={size} viewBox="0 0 20 20"><path d="M5 10.5 L8.5 14 L15 6.5" fill="none" stroke="#2B8A3E" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+    </button>
+  );
+}
+
 function ProgressBar({ value, height = 4 }) {
   return (<div style={{ width: "100%", height, background: "#eee", borderRadius: height / 2, overflow: "hidden" }}><div style={{ width: `${value}%`, height: "100%", background: value === 100 ? "#2B8A3E" : "#343a40", borderRadius: height / 2, transition: "width 0.4s cubic-bezier(.4,0,.2,1)" }} /></div>);
 }
@@ -1132,7 +1150,7 @@ function TaskRow({ task, onUpdate, onDelete, barColor, projHue, onDragStart, onD
     >
       <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
         <div style={{ paddingTop: 3, color: "#ced4da", cursor: "grab" }}><GripIcon size={14} /></div>
-        <div style={{ paddingTop: 1 }}><Checkbox checked={task.done} onChange={() => onUpdate({ ...task, done: !task.done })} /></div>
+        <div style={{ paddingTop: 1 }}><TaskStatusIcon task={task} onChange={() => { const ns = nextStatus(taskStatus(task)); onUpdate({ ...task, status: ns, done: ns === "done" }); }} /></div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <div style={{ position: "relative" }}>
@@ -1410,7 +1428,7 @@ function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onCl
             </div>)}
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={() => u({ done: !edit.done })} style={{ flex: 1, padding: "8px 0", background: edit.done ? "#f8f9fa" : "#343a40", color: edit.done ? "#495057" : "#fff", border: edit.done ? "1px solid #dee2e6" : "none", borderRadius: 6, fontSize: 13, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>{edit.done ? "标记为未完成" : "标记为已完成"}</button>
+            <button onClick={() => { const ns = nextStatus(taskStatus(edit)); u({ status: ns, done: ns === "done" }); }} style={{ flex: 1, padding: "8px 0", background: taskIsDone(edit) ? "#f8f9fa" : taskIsDoing(edit) ? "#fff8e1" : "#343a40", color: taskIsDone(edit) ? "#495057" : taskIsDoing(edit) ? "#F08C00" : "#fff", border: taskIsDone(edit) ? "1px solid #dee2e6" : taskIsDoing(edit) ? "1px solid #F08C00" : "none", borderRadius: 6, fontSize: 13, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>{STATUS_LABELS[nextStatus(taskStatus(edit))]}</button>
             <button onClick={handleDelete} style={{ padding: "8px 16px", background: "#fff", color: "#E03131", border: "1px solid #fcc", borderRadius: 6, fontSize: 13, cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 4 }}><Trash size={14} /> 删除</button>
           </div>
         </div>
@@ -1534,7 +1552,8 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
           const todayStr = toDS(now);
           const occs = getRecurOccurrences(t.recur, rangeStart, rangeEnd);
           const rd = t.recurDone || [];
-          const mkInst = (o) => ({ ...t, done: rd.includes(o.start), startDate: o.start, dueDate: o.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: o.start, _isRecur: true });
+          const rg = t.recurDoing || [];
+          const mkInst = (o) => { const s = rd.includes(o.start) ? "done" : rg.includes(o.start) ? "doing" : "todo"; return { ...t, done: s === "done", status: s, startDate: o.start, dueDate: o.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: o.start, _isRecur: true }; };
           // Past overdue undone instances
           occs.filter(o => o.end < todayStr && !rd.includes(o.start)).forEach(o => tasks.push(mkInst(o)));
           // Next upcoming (or current) undone instance — only one
@@ -1687,12 +1706,12 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
       <div style={{ fontSize: 12, color: "#adb5bd", marginBottom: 10 }}>{sorted.length} 个任务</div>
       {sorted.length === 0 && !addingTask && <div style={{ textAlign: "center", padding: "32px 0", color: "#ced4da", fontSize: 13 }}>{mode === "today" ? "今天没有待办任务 🎉" : mode === "week" ? "本周没有待办任务" : "暂无任务"}</div>}
       {sorted.map((t, idx) => (
-        <div key={t.id + t._pId} draggable onDragStart={handleDragStart(idx)} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop(idx)} onDragEnd={handleDragEnd} onClick={() => setDetailTask(t)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px", borderBottom: "1px solid #f8f9fa", cursor: "grab", opacity: dragIdx === idx ? 0.4 : (t.done ? 0.5 : 1), transition: "background 0.1s, opacity 0.15s" }} onMouseEnter={e => { if (dragIdx === null) e.currentTarget.style.background = "#fafafa"; }} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+        <div key={t.id + t._pId} draggable onDragStart={handleDragStart(idx)} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop(idx)} onDragEnd={handleDragEnd} onClick={() => setDetailTask(t)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px", borderBottom: "1px solid #f8f9fa", cursor: "grab", opacity: dragIdx === idx ? 0.4 : (taskIsDone(t) ? 0.5 : 1), transition: "background 0.1s, opacity 0.15s" }} onMouseEnter={e => { if (dragIdx === null) e.currentTarget.style.background = "#fafafa"; }} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
           <div style={{ color: "#ced4da", cursor: "grab", flexShrink: 0 }}><GripIcon size={14} /></div>
           <div style={{ width: 4, height: 32, borderRadius: 2, background: t._barColor, flexShrink: 0 }} />
-          <Checkbox checked={t.done} onChange={() => onToggleTask(t._pId, t.id, t._recurDate)} size={16} />
+          <TaskStatusIcon task={t} onChange={() => onToggleTask(t._pId, t.id, t._recurDate)} size={16} />
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13, color: t.done ? "#adb5bd" : "#212529", textDecoration: t.done ? "line-through" : "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t._isRecur && <span style={{ fontSize: 10, marginRight: 4 }}>🔁</span>}{t.title || "未命名任务"}</div>
+            <div style={{ fontSize: 13, color: taskIsDone(t) ? "#adb5bd" : "#212529", textDecoration: taskIsDone(t) ? "line-through" : "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t._isRecur && <span style={{ fontSize: 10, marginRight: 4 }}>🔁</span>}{t.title || "未命名任务"}</div>
             <div style={{ fontSize: 10, color: "#adb5bd", marginTop: 2, display: "flex", gap: 8, flexWrap: "wrap" }}>
               <span>{t._pName || "未命名项目"}</span>
               {t.dueDate && <span style={{ color: !t.done && isOverdue(t.dueDate) ? "#E03131" : "#adb5bd" }}>截止 {fmtDate(t.dueDate)}</span>}
@@ -1774,8 +1793,8 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
         const bc = resolveTaskColor(t, pHue, ti, pSat, pLit);
         if (t.recur && t.recur.type && t.recur.type !== "none") {
           getRecurOccurrences(t.recur, rangeStart, rangeEnd).forEach(occ => {
-            const isDone = (t.recurDone || []).includes(occ.start);
-            tasks.push({ ...t, done: isDone, _start: occ.start, _end: occ.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _isRange: occ.start !== occ.end, _recurDate: occ.start, _isRecur: true });
+            const rs = (t.recurDone || []).includes(occ.start) ? "done" : (t.recurDoing || []).includes(occ.start) ? "doing" : "todo";
+            tasks.push({ ...t, done: rs === "done", status: rs, _start: occ.start, _end: occ.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _isRange: occ.start !== occ.end, _recurDate: occ.start, _isRecur: true });
           });
         } else {
           const s2 = t.startDate || t.dueDate, e2 = t.dueDate || t.startDate;
@@ -1823,7 +1842,7 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
               <div key={ds} onClick={() => setSelectedDate(isSel ? null : ds)} style={{ padding: "4px 2px", minHeight: 56, cursor: "pointer", background: isSel ? "#f8f9fa" : "transparent", borderRadius: 4, display: "flex", flexDirection: "column", alignItems: "center" }}>
                 <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, borderRadius: "50%", background: isToday ? "#343a40" : "transparent", color: isToday ? "#fff" : isSel ? "#343a40" : "#495057", fontSize: 11, fontWeight: isToday ? 700 : 400, marginBottom: 3 }}>{day}</span>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 2, justifyContent: "center" }}>
-                  {dt.map(t => <div key={t.id} style={{ width: 7, height: 7, borderRadius: "50%", background: t._barColor, opacity: t.done ? 0.35 : 1 }} />)}
+                  {dt.map(t => <div key={t.id + (t._recurDate || "")} style={{ width: 7, height: 7, borderRadius: "50%", background: t._barColor, opacity: taskIsDone(t) ? 0.35 : 1 }} />)}
                 </div>
               </div>
             );
@@ -1843,10 +1862,10 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
         <div style={{ marginTop: 12, borderTop: "1px solid #f1f3f5", paddingTop: 12, padding: "12px 8px 0" }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: "#343a40", marginBottom: 10 }}>{new Date(selectedDate + "T00:00:00").getMonth() + 1}月{new Date(selectedDate + "T00:00:00").getDate()}日<span style={{ fontWeight: 400, color: "#adb5bd", marginLeft: 6, fontSize: 12 }}>{selectedTasks.length > 0 ? `${selectedTasks.length} 个任务` : "暂无任务"}</span></div>
           {selectedTasks.map((t) => (
-            <div key={t.id} onClick={() => setDetailTask(t)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", marginBottom: 4, borderRadius: 6, cursor: "pointer", background: "#fafafa", opacity: t.done ? 0.5 : 1, transition: "background 0.1s" }} onMouseEnter={(e) => e.currentTarget.style.background = "#f1f3f5"} onMouseLeave={(e) => e.currentTarget.style.background = "#fafafa"}>
+            <div key={t.id} onClick={() => setDetailTask(t)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", marginBottom: 4, borderRadius: 6, cursor: "pointer", background: "#fafafa", opacity: taskIsDone(t) ? 0.5 : 1, transition: "background 0.1s" }} onMouseEnter={(e) => e.currentTarget.style.background = "#f1f3f5"} onMouseLeave={(e) => e.currentTarget.style.background = "#fafafa"}>
               <div style={{ width: 4, height: 28, borderRadius: 2, background: t._barColor, flexShrink: 0 }} />
-              <Checkbox checked={t.done} onChange={() => onToggleTask(t._pId, t.id, t._recurDate)} size={16} />
-              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, color: t.done ? "#adb5bd" : "#212529", textDecoration: t.done ? "line-through" : "none" }}>{t.title || "未命名任务"}</div><div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{t._pName}{t._isRange && ` · ${new Date(t._start+"T00:00:00").getMonth()+1}/${new Date(t._start+"T00:00:00").getDate()} → ${new Date(t._end+"T00:00:00").getMonth()+1}/${new Date(t._end+"T00:00:00").getDate()}`}</div></div>
+              <TaskStatusIcon task={t} onChange={() => onToggleTask(t._pId, t.id, t._recurDate)} size={16} />
+              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, color: taskIsDone(t) ? "#adb5bd" : "#212529", textDecoration: taskIsDone(t) ? "line-through" : "none" }}>{t.title || "未命名任务"}</div><div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{t._pName}{t._isRange && ` · ${new Date(t._start+"T00:00:00").getMonth()+1}/${new Date(t._start+"T00:00:00").getDate()} → ${new Date(t._end+"T00:00:00").getMonth()+1}/${new Date(t._end+"T00:00:00").getDate()}`}</div></div>
               <span style={{ fontSize: 10, fontWeight: 600, color: PRIORITY_COLORS[t.priority], flexShrink: 0 }}>{PRIORITIES[t.priority]}</span>
             </div>
           ))}
@@ -1895,7 +1914,7 @@ function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask,
                   <div style={{ width: 18, height: 18, minWidth: 18, borderRadius: 4, background: t.done ? color : "transparent", border: t.done ? "none" : `2px dashed ${color}`, opacity: t.done ? 1 : 0.6, display: "flex", alignItems: "center", justifyContent: "center" }}>
                     {t.done && <Check size={10} stroke="#fff" strokeWidth="3" />}
                   </div>
-                  <Checkbox checked={t.done} onChange={() => onToggleTask(p.id, t.id)} size={14} />
+                  <TaskStatusIcon task={t} onChange={() => onToggleTask(p.id, t.id)} size={14} />
                   <span style={{ fontSize: 12, color: t.done ? "#adb5bd" : overdue ? "#E03131" : "#495057", textDecoration: t.done ? "line-through" : "none", fontWeight: 500, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.title || "未命名"}</span>
                   {t.dueDate && <span style={{ fontSize: 10, color: overdue ? "#E03131" : "#ced4da", flexShrink: 0 }}>{new Date(t.dueDate + "T00:00:00").getMonth()+1}/{new Date(t.dueDate + "T00:00:00").getDate()}</span>}
                 </div>
@@ -2334,8 +2353,14 @@ function App() {
   const deleteProject = (id) => { const p = projects.find((x) => x.id === id); if (!p) return; addToTrash("project", p); setProjects(projects.filter((x) => x.id !== id)); };
   const toggleTaskDone = (projId, taskId, recurDate) => setProjects((prev) => prev.map((p) => p.id !== projId ? p : { ...p, tasks: p.tasks.map((t) => {
     if (t.id !== taskId) return t;
-    if (recurDate) { const rd = t.recurDone || []; return { ...t, recurDone: rd.includes(recurDate) ? rd.filter(d => d !== recurDate) : [...rd, recurDate] }; }
-    return { ...t, done: !t.done };
+    if (recurDate) {
+      const rd = t.recurDone || []; const rg = t.recurDoing || [];
+      const cur = rd.includes(recurDate) ? "done" : rg.includes(recurDate) ? "doing" : "todo";
+      const ns = nextStatus(cur);
+      return { ...t, recurDone: ns === "done" ? [...rd.filter(d => d !== recurDate), recurDate] : rd.filter(d => d !== recurDate), recurDoing: ns === "doing" ? [...rg.filter(d => d !== recurDate), recurDate] : rg.filter(d => d !== recurDate) };
+    }
+    const ns = nextStatus(taskStatus(t));
+    return { ...t, status: ns, done: ns === "done" };
   }) }));
   const saveTaskEdit = (origProjId, newProjId, updatedTask) => {
     setProjects(prev => {
