@@ -1624,7 +1624,8 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
         if (t.startDate && t.dueDate && t.startDate <= todayStr && t.dueDate >= todayStr) return true;
         // overdue: show whether done or not — let showDone toggle decide
         if (t.dueDate && t.dueDate < todayStr) return true;
-        if (!t.dueDate && !t.startDate) return false;
+        // tasks with no dates are always relevant (待办)
+        if (!t.dueDate && !t.startDate) return true;
         return false;
       });
     } else if (mode === "week") {
@@ -1635,7 +1636,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
         if (t.dueDate && t.dueDate >= todayStr && t.dueDate <= weekEndStr) return true;
         if (t.startDate && t.dueDate && t.startDate <= weekEndStr && t.dueDate >= todayStr) return true;
         if (t.dueDate && t.dueDate < todayStr) return true;
-        if (!t.dueDate && !t.startDate) return false;
+        if (!t.dueDate && !t.startDate) return true;
         return false;
       });
     }
