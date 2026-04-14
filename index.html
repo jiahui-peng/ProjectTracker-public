@@ -1747,7 +1747,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
                   {st.dueDate && <span style={{ fontSize: 9, color: sOverdue ? "#E03131" : "#ced4da", flexShrink: 0 }}>{new Date(st.dueDate + "T00:00:00").getMonth()+1}/{new Date(st.dueDate + "T00:00:00").getDate()}</span>}
                   <div onClick={e => e.stopPropagation()} style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
                     <NoteButton item={st} onUpdate={upd => { const proj = projects.find(pr => pr.id === t._pId); if (!proj) return; const parent = proj.tasks.find(tk => tk.id === t.id); if (!parent) return; onSaveTask(t._pId, t._pId, { ...parent, subtasks: parent.subtasks.map(s => s.id === upd.id ? upd : s) }); }} size={11} />
-                    <button onClick={() => { const proj = projects.find(pr => pr.id === t._pId); if (!proj) return; const parent = proj.tasks.find(tk => tk.id === t.id); if (!parent) return; const removedSub = parent.subtasks.find(s => s.id === st.id); onSaveTask(t._pId, t._pId, { ...parent, subtasks: parent.subtasks.filter(s => s.id !== st.id) }); if (removedSub) onTrashSubtask(removedSub, proj.name, parent.title); }} title="删除子任务" style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 1 }}><Trash size={11} /></button>
+                    <button onClick={() => { const proj = projects.find(pr => pr.id === t._pId); if (!proj) return; const parent = proj.tasks.find(tk => tk.id === t.id); if (!parent) return; const removedSub = parent.subtasks.find(s => s.id === st.id); onSaveTask(t._pId, t._pId, { ...parent, subtasks: parent.subtasks.filter(s => s.id !== st.id) }); if (removedSub) onTrashSubtask(removedSub, proj.name, parent.title, proj.id, parent.id); }} title="删除子任务" style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 1 }}><Trash size={11} /></button>
                   </div>
                 </div>
               );
@@ -2345,8 +2345,8 @@ function RecycleBin({ trash, onRestore, onPermDelete, onClear }) {
         <div style={{ flex: 1, overflow: "auto", padding: "8px 20px 16px" }}>
           {trash.length === 0 ? (<div style={{ textAlign: "center", padding: "40px 0", color: "#ced4da" }}><TrashBin size={32} stroke="#dee2e6" /><p style={{ fontSize: 13, marginTop: 8 }}>回收站是空的</p></div>) : trash.map((item) => (
             <div key={item._trashId} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderBottom: "1px solid #f8f9fa" }}>
-              <div style={{ width: 6, height: 6, borderRadius: "50%", flexShrink: 0, background: item.type === "project" ? "#343a40" : item.type === "focusNote" ? "#F08C00" : PRIORITY_COLORS[item.item.priority] || "#868e96" }} />
-              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.type === "project" ? (item.item.name || "未命名项目") : item.type === "focusNote" ? (item.item.content?.slice(0, 40) || "便利贴") : (item.item.title || "未命名任务")}</div><div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{item.type === "project" ? `项目 · ${item.item.tasks.length} 个任务` : item.type === "focusNote" ? "便利贴" : `任务 · 来自「${item.projectName || ""}」`} · 删除于 {fmtTime(item.deletedAt)}</div></div>
+              <div style={{ width: 6, height: 6, borderRadius: "50%", flexShrink: 0, background: item.type === "project" ? "#343a40" : item.type === "focusNote" ? "#F08C00" : item.type === "subtask" ? "#868e96" : PRIORITY_COLORS[item.item.priority] || "#868e96" }} />
+              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.type === "project" ? (item.item.name || "未命名项目") : item.type === "focusNote" ? (item.item.content?.slice(0, 40) || "便利贴") : (item.item.title || "未命名任务")}</div><div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{item.type === "project" ? `项目 · ${(item.item.tasks||[]).length} 个任务` : item.type === "focusNote" ? "便利贴" : item.type === "subtask" ? `子任务 · 来自「${item.projectName || ""}」` : `任务 · 来自「${item.projectName || ""}」`} · 删除于 {fmtTime(item.deletedAt)}</div></div>
               <button onClick={() => onRestore(item._trashId)} style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 4, padding: "4px 10px", cursor: "pointer", display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#495057", fontFamily: "inherit" }}><RotateCcw size={12} /> 恢复</button>
               <button onClick={() => { if (confirm("永久删除？")) onPermDelete(item._trashId); }} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><XIcon size={14} /></button>
             </div>
@@ -2472,11 +2472,12 @@ function App() {
   const deleteTaskFromList = (projId, taskId) => {
     setProjects(prev => { const proj = prev.find(p => p.id === projId); const task = proj?.tasks.find(t => t.id === taskId); if (task) addToTrash("task", task, projId, proj?.name || ""); return prev.map(p => p.id === projId ? { ...p, tasks: p.tasks.filter(t => t.id !== taskId) } : p); });
   };
-  const trashSubtask = (subtask, projectName, parentTitle) => addToTrash("subtask", subtask, null, projectName + " · " + (parentTitle || "任务"));
+  const trashSubtask = (subtask, projectName, parentTitle, projectId, parentTaskId) => setTrash((prev) => [{ _trashId: uid(), type: "subtask", item: subtask, projectId, projectName, parentTaskId, parentTitle, deletedAt: Date.now() }, ...prev]);
   const restoreItem = (trashId) => {
     const item = trash.find((t) => t._trashId === trashId); if (!item) return;
     if (item.type === "project") setProjects((prev) => [...prev, item.item]);
     else if (item.type === "focusNote") setFocusNotes((prev) => [item.item, ...prev]);
+    else if (item.type === "subtask") setProjects((prev) => prev.map(p => p.id === item.projectId ? { ...p, tasks: p.tasks.map(t => t.id === item.parentTaskId ? { ...t, subtasks: [...(t.subtasks || []), item.item] } : t) } : p));
     else setProjects((prev) => { const proj = prev.find((p) => p.id === item.projectId); if (proj) return prev.map((p) => p.id === item.projectId ? { ...p, tasks: [...p.tasks, item.item] } : p); return [...prev, { id: item.projectId || uid(), name: item.projectName || "已恢复项目", tasks: [item.item], createdAt: Date.now() }]; });
     setTrash((prev) => prev.filter((t) => t._trashId !== trashId));
   };
