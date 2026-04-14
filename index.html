@@ -18,6 +18,8 @@
   .drag-over { outline: 2px dashed #868e96 !important; outline-offset: -2px; }
   .drag-insert-before { box-shadow: 0 -3px 0 0 #343a40 !important; }
   .drag-insert-after { box-shadow: 0 3px 0 0 #343a40 !important; }
+  .task-insert-before { box-shadow: 0 -2px 0 0 #868e96 !important; }
+  .task-insert-after { box-shadow: 0 2px 0 0 #868e96 !important; }
   .dragging { opacity: 0.4; }
   .task-drag-over { background: #f0f0f0 !important; }
   @media (max-width: 600px) { .pt-focus-note { width: 100% !important; min-width: 0 !important; } }
@@ -1124,7 +1126,8 @@ function NoteButton({ item, onUpdate, size = 14 }) {
 }
 
 function SubtaskRow({ subtask, onUpdate, onDelete }) {
-  return (<div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0 4px 28px" }}><Checkbox checked={subtask.done} onChange={() => onUpdate({ ...subtask, done: !subtask.done })} size={14} /><input value={subtask.title} onChange={(e) => onUpdate({ ...subtask, title: e.target.value })} placeholder="子任务…" style={{ flex: 1, border: "none", outline: "none", fontSize: 13, background: "transparent", textDecoration: subtask.done ? "line-through" : "none", color: subtask.done ? "#adb5bd" : "#212529", fontFamily: "inherit" }} /><NoteButton item={subtask} onUpdate={onUpdate} size={12} /><button onClick={onDelete} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><Trash size={13} /></button></div>);
+  const isDone = taskIsDone(subtask);
+  return (<div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0 4px 28px" }}><TaskStatusIcon task={subtask} onChange={() => { const ns = nextStatus(taskStatus(subtask)); onUpdate({ ...subtask, status: ns, done: ns === "done" }); }} size={14} /><input value={subtask.title} onChange={(e) => onUpdate({ ...subtask, title: e.target.value })} placeholder="子任务…" style={{ flex: 1, border: "none", outline: "none", fontSize: 13, background: "transparent", textDecoration: isDone ? "line-through" : "none", color: isDone ? "#adb5bd" : "#212529", fontFamily: "inherit" }} /><NoteButton item={subtask} onUpdate={onUpdate} size={12} /><button onClick={onDelete} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><Trash size={13} /></button></div>);
 }
 
 function resolveTaskColor(task, projHue, taskIdx, projSat, projLit) { return task.color || getProjectColor(projHue, projSat, projLit); }
@@ -1915,6 +1918,23 @@ function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, o
   const [collapsedSubtasks, setCollapsedSubtasks] = useState({});
   const [huePickerOpen, setHuePickerOpen] = useState(false);
   const huePickerRef = useRef(null);
+  const dragTaskIdxRef = useRef(null);
+  const handleTaskDragStart = (idx) => (e) => { e.stopPropagation(); dragTaskIdxRef.current = idx; e.dataTransfer.effectAllowed = "move"; };
+  const handleTaskDragOver = (e) => { e.preventDefault(); e.stopPropagation(); const rect = e.currentTarget.getBoundingClientRect(); const mid = rect.top + rect.height / 2; document.querySelectorAll(".task-insert-before,.task-insert-after").forEach(el => el.classList.remove("task-insert-before", "task-insert-after")); e.currentTarget.classList.add(e.clientY < mid ? "task-insert-before" : "task-insert-after"); };
+  const handleTaskDragLeave = (e) => { e.currentTarget.classList.remove("task-insert-before", "task-insert-after"); };
+  const handleTaskDrop = (idx) => (e) => {
+    e.preventDefault(); e.stopPropagation(); document.querySelectorAll(".task-insert-before,.task-insert-after").forEach(el => el.classList.remove("task-insert-before", "task-insert-after"));
+    const src = dragTaskIdxRef.current;
+    if (src === null || src === idx) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const insertIdx = e.clientY < rect.top + rect.height / 2 ? idx : idx + 1;
+    const newTasks = [...p.tasks];
+    const [moved] = newTasks.splice(src, 1);
+    newTasks.splice(src < insertIdx ? insertIdx - 1 : insertIdx, 0, moved);
+    onUpdateProject({ ...p, tasks: newTasks });
+    dragTaskIdxRef.current = null;
+  };
+  const handleTaskDragEnd = () => { dragTaskIdxRef.current = null; document.querySelectorAll(".task-insert-before,.task-insert-after").forEach(el => el.classList.remove("task-insert-before", "task-insert-after")); };
   useEffect(() => { if (!huePickerOpen) return; const h = (e) => { if (huePickerRef.current && !huePickerRef.current.contains(e.target)) setHuePickerOpen(false); }; document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h); }, [huePickerOpen]);
   const pHue = projectHueOf(p, pIdx);
   const pSat = projectSatOf(p);
@@ -1962,9 +1982,11 @@ function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, o
           const subs = t.subtasks || [];
           const subsVisible = subs.filter(s => showDoneTask || !taskIsDone(s));
           const subCollapsed = collapsedSubtasks[t.id];
+          const realTaskIdx = p.tasks.indexOf(t);
           return (
-            <div key={t.id}>
+            <div key={t.id} draggable onDragStart={handleTaskDragStart(realTaskIdx)} onDragOver={handleTaskDragOver} onDragLeave={handleTaskDragLeave} onDrop={handleTaskDrop(realTaskIdx)} onDragEnd={handleTaskDragEnd}>
               <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 0", cursor: "pointer" }} onClick={() => setDetailTask({ ...t, _pName: p.name, _pId: p.id, _barColor: color })}>
+                <div style={{ color: "#e9ecef", flexShrink: 0, cursor: "grab" }}><GripIcon size={11} /></div>
                 <div style={{ width: 4, height: 20, borderRadius: 2, background: color, flexShrink: 0 }} />
                 <TaskStatusIcon task={t} onChange={() => onToggleTask(p.id, t.id)} size={14} />
                 <span style={{ fontSize: 12.5, color: taskIsDone(t) ? "#adb5bd" : overdue ? "#E03131" : "#495057", textDecoration: taskIsDone(t) ? "line-through" : "none", fontWeight: 500, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.recur && <span style={{ fontSize: 10, marginRight: 3 }}>🔁</span>}{t.title || "未命名"}</span>
