@@ -1523,7 +1523,7 @@ function FocusView({ focusMemo, onFocusMemoChange, focusNotes, onFocusNotesChang
 
 function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, taskCustomOrder, onSaveCustomOrder, taskSortBy, onSaveSortBy, onSaveTask, onDeleteTask, onTrashSubtask }) {
   const [mode, setMode] = useState("today");
-  const [sortBy, setSortBy] = useState(() => (taskSortBy && taskSortBy["today"]) || "dueDate");
+  const [sortBy, setSortBy] = useState(() => (taskSortBy && taskSortBy["today"]) || "project");
   const [showDone, setShowDone] = useState(false);
   const [filterTag, setFilterTag] = useState("");
   const [detailTask, setDetailTask] = useState(null);
@@ -1545,7 +1545,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
     const saved = taskSortBy && taskSortBy[mode];
     if (saved) setSortBy(saved);
     else if (taskCustomOrder?.[mode]?.length > 0) setSortBy("custom");
-    else setSortBy("dueDate");
+    else setSortBy("project");
   }, [mode]);
 
   const allTasks = useMemo(() => {
