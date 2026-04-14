@@ -1458,11 +1458,13 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
         if (t.recur && t.recur.type && t.recur.type !== "none") {
           const todayStr = toDS(now);
           const occs = getRecurOccurrences(t.recur, rangeStart, rangeEnd);
-          // Only show the next upcoming (or current) undone occurrence
-          const next = occs.find(o => o.end >= todayStr && !(t.recurDone || []).includes(o.start));
-          if (next) {
-            tasks.push({ ...t, done: false, startDate: next.start, dueDate: next.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: next.start, _isRecur: true });
-          }
+          const rd = t.recurDone || [];
+          const mkInst = (o) => ({ ...t, done: rd.includes(o.start), startDate: o.start, dueDate: o.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: o.start, _isRecur: true });
+          // Past overdue undone instances
+          occs.filter(o => o.end < todayStr && !rd.includes(o.start)).forEach(o => tasks.push(mkInst(o)));
+          // Next upcoming (or current) undone instance — only one
+          const next = occs.find(o => o.end >= todayStr && !rd.includes(o.start));
+          if (next) tasks.push(mkInst(next));
         } else {
           tasks.push({ ...t, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc });
         }
