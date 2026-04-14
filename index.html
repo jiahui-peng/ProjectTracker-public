@@ -1942,11 +1942,9 @@ function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, o
   const pColor = getProjectColor(pHue, pSat, pLit);
   const total = p.tasks.length, done = p.tasks.filter(t => taskIsDone(t)).length;
   const rate = total > 0 ? Math.round((done / total) * 100) : 0;
-  const sortedTasks = [...p.tasks].sort((a, b) => {
-    const ad = taskIsDone(a), bd = taskIsDone(b);
-    if (ad !== bd) return ad ? 1 : -1;
-    return (a.dueDate || "9999").localeCompare(b.dueDate || "9999");
-  }).filter(t => showDoneTask || !taskIsDone(t));
+  // Preserve user's manual order (p.tasks order). Only filter, no sort,
+  // so realTaskIdx = p.tasks.indexOf(t) matches the visible position.
+  const sortedTasks = p.tasks.filter(t => showDoneTask || !taskIsDone(t));
   const toggleSubtasks = (taskId) => setCollapsedSubtasks(prev => ({ ...prev, [taskId]: !prev[taskId] }));
   return (
     <div onDragOver={onDragOver(realIdx)} onDragLeave={onDragLeave} onDrop={onDrop(realIdx)} style={{ marginBottom: 16, padding: "16px 18px", background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, borderLeft: `5px solid ${pColor}`, transition: "outline 0.15s" }}>
