@@ -1340,7 +1340,7 @@ function TaskDetailModal({ task, onClose, onToggle }) {
 
 // ─── Task Edit Modal (full editing from task list view) ───
 function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onClose, isSubtask }) {
-  const [edit, setEdit] = useState(() => { const { _pName, _pId, _pIdx, _tIdx, _barColor, ...c } = task; return c; });
+  const [edit, setEdit] = useState(() => { const { _pName, _pId, _pIdx, _tIdx, _barColor, _recurDate, _isRecur, ...c } = task; return { tags: [], subtasks: [], priority: "medium", startDate: "", dueDate: "", color: "", note: "", recur: null, recurDone: [], recurDoing: [], status: "todo", done: false, ...c }; });
   const [projId, setProjId] = useState(task._pId);
   const [subOpen, setSubOpen] = useState((task.subtasks || []).length > 0);
   const u = (ch) => setEdit(prev => ({ ...prev, ...ch }));
@@ -1518,7 +1518,7 @@ function FocusView({ focusMemo, onFocusMemoChange, focusNotes, onFocusNotesChang
 
 // ─── Task List View (unified: today / week / all with inline controls) ───
 
-function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, taskCustomOrder, onSaveCustomOrder, onSaveTask, onDeleteTask }) {
+function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, taskCustomOrder, onSaveCustomOrder, onSaveTask, onDeleteTask, onTrashSubtask }) {
   const [mode, setMode] = useState("today");
   const [sortBy, setSortBy] = useState("dueDate");
   const [showDone, setShowDone] = useState(false);
@@ -1729,9 +1729,11 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
               {subs.length > 0 && <button onClick={e => { e.stopPropagation(); setCollapsedSubtasks(prev => ({ ...prev, [t.id + (t._recurDate || "")]: !prev[t.id + (t._recurDate || "")] })); }} style={{ background: "none", border: "none", padding: 0, color: "#adb5bd", fontSize: 10, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 2, fontFamily: "inherit" }}>{subCol ? <ChevronRight size={10} /> : <ChevronDown size={10} />} 子任务 {subs.filter(s => taskIsDone(s)).length}/{subs.length}</button>}
             </div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
             {t.tags.slice(0, 2).map(tag => <TagPill key={tag} label={tag} />)}
             <span style={{ fontSize: 10, fontWeight: 600, color: PRIORITY_COLORS[t.priority] }}>{PRIORITIES[t.priority]}</span>
+            <NoteButton item={t} onUpdate={upd => { const { _pName, _pId, _pIdx, _tIdx, _barColor, _recurDate, _isRecur, ...clean } = upd; onSaveTask(t._pId, t._pId, clean); }} size={13} />
+            <button onClick={() => onDeleteTask(t._pId, t.id)} title="删除" style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><Trash size={13} /></button>
           </div>
         </div>
         {showSubtasks && subs.length > 0 && !subCol && (
@@ -1743,6 +1745,10 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
                   <TaskStatusIcon task={st} onChange={() => { const proj = projects.find(pr => pr.id === t._pId); if (!proj) return; const parentTask = proj.tasks.find(tk => tk.id === t.id); if (!parentTask) return; const newSubs = parentTask.subtasks.map(s => s.id === st.id ? { ...s, status: nextStatus(taskStatus(s)), done: nextStatus(taskStatus(s)) === "done" } : s); onSaveTask(t._pId, t._pId, { ...parentTask, subtasks: newSubs }); }} size={12} />
                   <span style={{ fontSize: 11.5, color: taskIsDone(st) ? "#adb5bd" : sOverdue ? "#E03131" : "#868e96", textDecoration: taskIsDone(st) ? "line-through" : "none", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{st.recur && <span style={{ fontSize: 9, marginRight: 3 }}>🔁</span>}{st.title || "未命名子任务"}</span>
                   {st.dueDate && <span style={{ fontSize: 9, color: sOverdue ? "#E03131" : "#ced4da", flexShrink: 0 }}>{new Date(st.dueDate + "T00:00:00").getMonth()+1}/{new Date(st.dueDate + "T00:00:00").getDate()}</span>}
+                  <div onClick={e => e.stopPropagation()} style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
+                    <NoteButton item={st} onUpdate={upd => { const proj = projects.find(pr => pr.id === t._pId); if (!proj) return; const parent = proj.tasks.find(tk => tk.id === t.id); if (!parent) return; onSaveTask(t._pId, t._pId, { ...parent, subtasks: parent.subtasks.map(s => s.id === upd.id ? upd : s) }); }} size={11} />
+                    <button onClick={() => { const proj = projects.find(pr => pr.id === t._pId); if (!proj) return; const parent = proj.tasks.find(tk => tk.id === t.id); if (!parent) return; const removedSub = parent.subtasks.find(s => s.id === st.id); onSaveTask(t._pId, t._pId, { ...parent, subtasks: parent.subtasks.filter(s => s.id !== st.id) }); if (removedSub) onTrashSubtask(removedSub, proj.name, parent.title); }} title="删除子任务" style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 1 }}><Trash size={11} /></button>
+                  </div>
                 </div>
               );
             })}
@@ -1905,7 +1911,7 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
 }
 
 // ─── Project Overview (card per project, vertical task list with subtasks) ───
-function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, onToggleTask, showDoneTask, onSaveTask, onDeleteTask, onUpdateProject, onDeleteProject, onDragStart, onDrop, onDragEnd, setDetailTask, setSubtaskEdit }) {
+function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, onToggleTask, showDoneTask, onSaveTask, onDeleteTask, onUpdateProject, onDeleteProject, onTrashSubtask, onDragStart, onDrop, onDragEnd, setDetailTask, setSubtaskEdit }) {
   const [collapsedSubtasks, setCollapsedSubtasks] = useState({});
   const [huePickerOpen, setHuePickerOpen] = useState(false);
   const huePickerRef = useRef(null);
@@ -1964,6 +1970,10 @@ function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, o
                 <span style={{ fontSize: 12.5, color: taskIsDone(t) ? "#adb5bd" : overdue ? "#E03131" : "#495057", textDecoration: taskIsDone(t) ? "line-through" : "none", fontWeight: 500, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.recur && <span style={{ fontSize: 10, marginRight: 3 }}>🔁</span>}{t.title || "未命名"}</span>
                 {subs.length > 0 && <button onClick={e => { e.stopPropagation(); toggleSubtasks(t.id); }} title={subCollapsed ? "展开子任务" : "折叠子任务"} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, color: "#adb5bd", display: "flex", alignItems: "center", fontSize: 10 }}>{subCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />} {subs.filter(s => taskIsDone(s)).length}/{subs.length}</button>}
                 {t.dueDate && <span style={{ fontSize: 10, color: overdue ? "#E03131" : "#ced4da", flexShrink: 0 }}>{new Date(t.dueDate + "T00:00:00").getMonth()+1}/{new Date(t.dueDate + "T00:00:00").getDate()}</span>}
+                <div onClick={e => e.stopPropagation()} style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
+                  <NoteButton item={t} onUpdate={upd => onUpdateProject({ ...p, tasks: p.tasks.map(x => x.id === upd.id ? upd : x) })} size={12} />
+                  <button onClick={() => onDeleteTask(p.id, t.id)} title="删除任务" style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 1 }}><Trash size={12} /></button>
+                </div>
               </div>
               {subs.length > 0 && !subCollapsed && (
                 <div style={{ marginLeft: 24, borderLeft: "1px solid #f1f3f5", paddingLeft: 10 }}>
@@ -1995,7 +2005,7 @@ function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, o
   );
 }
 
-function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask, showDoneTask, onSaveTask, onDeleteTask, onUpdateProject, onDeleteProject, onDragStart, onDrop, onDragEnd }) {
+function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask, showDoneTask, onSaveTask, onDeleteTask, onUpdateProject, onDeleteProject, onTrashSubtask, onDragStart, onDrop, onDragEnd }) {
   const [detailTask, setDetailTask] = useState(null);
   const [subtaskEdit, setSubtaskEdit] = useState(null); // { task, parentTaskId, projectId }
   const handleSaveSubtask = (_orig, _new, updatedSubtask) => {
@@ -2015,7 +2025,7 @@ function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask,
     {projects.map((p, i) => {
       const pIdx = projectIndexMap[p.id] ?? i;
       const realIdx = allProjects.indexOf(p);
-      return <ProjectOverviewCard key={p.id} p={p} realIdx={realIdx} pIdx={pIdx} allProjects={allProjects} projectIndexMap={projectIndexMap} onToggleTask={onToggleTask} showDoneTask={showDoneTask} onSaveTask={onSaveTask} onDeleteTask={onDeleteTask} onUpdateProject={onUpdateProject} onDeleteProject={onDeleteProject} onDragStart={onDragStart} onDrop={onDrop} onDragEnd={onDragEnd} setDetailTask={setDetailTask} setSubtaskEdit={setSubtaskEdit} />;
+      return <ProjectOverviewCard key={p.id} p={p} realIdx={realIdx} pIdx={pIdx} allProjects={allProjects} projectIndexMap={projectIndexMap} onToggleTask={onToggleTask} showDoneTask={showDoneTask} onSaveTask={onSaveTask} onDeleteTask={onDeleteTask} onUpdateProject={onUpdateProject} onDeleteProject={onDeleteProject} onTrashSubtask={onTrashSubtask} onDragStart={onDragStart} onDrop={onDrop} onDragEnd={onDragEnd} setDetailTask={setDetailTask} setSubtaskEdit={setSubtaskEdit} />;
     })}
     {detailTask && <TaskEditModal task={detailTask} projects={allProjects} projectIndexMap={projectIndexMap} onSave={onSaveTask} onDelete={onDeleteTask} onClose={() => setDetailTask(null)} />}
     {subtaskEdit && <TaskEditModal task={subtaskEdit.task} projects={allProjects} projectIndexMap={projectIndexMap} onSave={handleSaveSubtask} onDelete={handleDeleteSubtask} onClose={() => setSubtaskEdit(null)} isSubtask={true} />}
@@ -2462,6 +2472,7 @@ function App() {
   const deleteTaskFromList = (projId, taskId) => {
     setProjects(prev => { const proj = prev.find(p => p.id === projId); const task = proj?.tasks.find(t => t.id === taskId); if (task) addToTrash("task", task, projId, proj?.name || ""); return prev.map(p => p.id === projId ? { ...p, tasks: p.tasks.filter(t => t.id !== taskId) } : p); });
   };
+  const trashSubtask = (subtask, projectName, parentTitle) => addToTrash("subtask", subtask, null, projectName + " · " + (parentTitle || "任务"));
   const restoreItem = (trashId) => {
     const item = trash.find((t) => t._trashId === trashId); if (!item) return;
     if (item.type === "project") setProjects((prev) => [...prev, item.item]);
@@ -2527,7 +2538,7 @@ function App() {
       {view === "focus" ? (
         <FocusView focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} focusNotes={focusNotes} onFocusNotesChange={setFocusNotes} onTrashNote={(note) => { addToTrash("focusNote", note); setFocusNotes(prev => prev.filter(n => n.id !== note.id)); }} />
       ) : view === "tasks" ? (
-        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||40}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} />
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||40}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onTrashSubtask={trashSubtask} />
       ) : view === "list" ? (<>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -2539,13 +2550,13 @@ function App() {
             </label>
           </div>
         </div>
-        <ProjectOverview projects={visibleProjects} allProjects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} showDoneTask={showDoneTask} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onUpdateProject={updateProject} onDeleteProject={deleteProject} onDragStart={handleProjDragStart} onDrop={handleProjDrop} onDragEnd={handleProjDragEnd} />
+        <ProjectOverview projects={visibleProjects} allProjects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} showDoneTask={showDoneTask} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onUpdateProject={updateProject} onDeleteProject={deleteProject} onTrashSubtask={trashSubtask} onDragStart={handleProjDragStart} onDrop={handleProjDrop} onDragEnd={handleProjDragEnd} />
         {projects.length === 0 && <div style={{ textAlign: "center", padding: "60px 0", color: "#adb5bd" }}><div style={{ fontSize: 40, marginBottom: 12 }}>□</div><p style={{ fontSize: 14, margin: 0 }}>还没有项目</p><p style={{ fontSize: 12, marginTop: 4 }}>点击下方按钮开始</p></div>}
         <button onClick={addProject} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", padding: "14px 0", background: "#343a40", color: "#fff", border: "none", borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: "pointer", transition: "background 0.15s", fontFamily: "inherit", marginTop: 8 }} onMouseEnter={(e) => (e.currentTarget.style.background = "#212529")} onMouseLeave={(e) => (e.currentTarget.style.background = "#343a40")}><Plus size={16} /> 新建项目</button>
       </>) : view === "stats" ? (
         <StatsView projects={projects} projectIndexMap={projectIndexMap} gardenChargesUsed={gardenChargesUsed} onUseCharge={() => setGardenChargesUsed(n => n + 1)} />
       ) : (
-        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||40}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} />
+        <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||40}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onTrashSubtask={trashSubtask} />
       )}
 
       <RecycleBin trash={trash} onRestore={restoreItem} onPermDelete={permDelete} onClear={clearTrash} />
