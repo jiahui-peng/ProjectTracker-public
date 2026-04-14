@@ -1600,13 +1600,19 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
             const overdueCount = overdue.length;
             tasks.push({ ...t, done: false, status: s, startDate: target.start, dueDate: target.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: target.start, _isRecur: true, _recurOverdueCount: overdueCount });
           }
+          if (showDone) {
+            const recentDone = [...occs].reverse().find(o => rd.includes(o.start));
+            if (recentDone && (!target || recentDone.start !== target.start)) {
+              tasks.push({ ...t, done: true, status: "done", startDate: recentDone.start, dueDate: recentDone.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: recentDone.start, _isRecur: true, _recurOverdueCount: 0 });
+            }
+          }
         } else {
           tasks.push({ ...t, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc });
         }
       });
     });
     return tasks;
-  }, [projects, projectIndexMap]);
+  }, [projects, projectIndexMap, showDone]);
 
   const allTags = useMemo(() => {
     const s = new Set();
