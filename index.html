@@ -1622,7 +1622,8 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
       result = result.filter(t => {
         if (t.dueDate === todayStr) return true;
         if (t.startDate && t.dueDate && t.startDate <= todayStr && t.dueDate >= todayStr) return true;
-        if (t.dueDate && t.dueDate < todayStr && !t.done) return true;
+        // overdue: show whether done or not — let showDone toggle decide
+        if (t.dueDate && t.dueDate < todayStr) return true;
         if (!t.dueDate && !t.startDate) return false;
         return false;
       });
@@ -1633,12 +1634,12 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
       result = result.filter(t => {
         if (t.dueDate && t.dueDate >= todayStr && t.dueDate <= weekEndStr) return true;
         if (t.startDate && t.dueDate && t.startDate <= weekEndStr && t.dueDate >= todayStr) return true;
-        if (t.dueDate && t.dueDate < todayStr && !t.done) return true;
+        if (t.dueDate && t.dueDate < todayStr) return true;
         if (!t.dueDate && !t.startDate) return false;
         return false;
       });
     }
-    if (!showDone) result = result.filter(t => !t.done);
+    if (!showDone) result = result.filter(t => !taskIsDone(t));
     if (filterTag) result = result.filter(t => t.tags.includes(filterTag));
     return result;
   }, [allTasks, mode, showDone, filterTag]);
