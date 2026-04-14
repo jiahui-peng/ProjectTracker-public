@@ -1975,7 +1975,7 @@ function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, o
         <button onClick={() => onDeleteProject(p.id)} title="删除项目" style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2, flexShrink: 0 }}><Trash size={14} /></button>
       </div>
       <div style={{ marginBottom: 12 }}><ProgressBar value={rate} height={4} /></div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <div style={{ display: "flex", flexDirection: "column" }}>
         {sortedTasks.map((t) => {
           const color = resolveTaskColor(t, pHue, p.tasks.indexOf(t), pSat, pLit);
           const overdue = !taskIsDone(t) && isOverdue(t.dueDate);
@@ -1984,7 +1984,7 @@ function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, o
           const subCollapsed = collapsedSubtasks[t.id];
           const realTaskIdx = p.tasks.indexOf(t);
           return (
-            <div key={t.id} draggable onDragStart={handleTaskDragStart(realTaskIdx)} onDragOver={handleTaskDragOver} onDragLeave={handleTaskDragLeave} onDrop={handleTaskDrop(realTaskIdx)} onDragEnd={handleTaskDragEnd}>
+            <div key={t.id} draggable onDragStart={handleTaskDragStart(realTaskIdx)} onDragOver={handleTaskDragOver} onDragLeave={handleTaskDragLeave} onDrop={handleTaskDrop(realTaskIdx)} onDragEnd={handleTaskDragEnd} style={{ padding: "2px 0" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 0", cursor: "pointer" }} onClick={() => setDetailTask({ ...t, _pName: p.name, _pId: p.id, _barColor: color })}>
                 <div style={{ color: "#e9ecef", flexShrink: 0, cursor: "grab" }}><GripIcon size={11} /></div>
                 <div style={{ width: 4, height: 20, borderRadius: 2, background: color, flexShrink: 0 }} />
@@ -2473,7 +2473,7 @@ function App() {
     const entry = PROJECT_PALETTE.find(c => !usedKeys.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[projects.length % PROJECT_PALETTE.length];
     setProjects([...projects, { ...emptyProject(), hue: entry.h, sat: entry.s, lit: entry.l }]);
   };
-  const updateProject = (updated, deletedTask) => { setProjects(projects.map((p) => (p.id === updated.id ? updated : p))); if (deletedTask) addToTrash(deletedTask.type, deletedTask.item, deletedTask.projectId, deletedTask.projectName); };
+  const updateProject = (updated, deletedTask) => { setProjects(prev => prev.map((p) => (p.id === updated.id ? updated : p))); if (deletedTask) addToTrash(deletedTask.type, deletedTask.item, deletedTask.projectId, deletedTask.projectName); };
   const deleteProject = (id) => { const p = projects.find((x) => x.id === id); if (!p) return; addToTrash("project", p); setProjects(projects.filter((x) => x.id !== id)); };
   const toggleTaskDone = (projId, taskId, recurDate) => setProjects((prev) => prev.map((p) => p.id !== projId ? p : { ...p, tasks: p.tasks.map((t) => {
     if (t.id !== taskId) return t;
