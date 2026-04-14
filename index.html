@@ -1566,12 +1566,18 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
           const occs = getRecurOccurrences(t.recur, rangeStart, rangeEnd);
           const rd = t.recurDone || [];
           const rg = t.recurDoing || [];
-          const mkInst = (o) => { const s = rd.includes(o.start) ? "done" : rg.includes(o.start) ? "doing" : "todo"; return { ...t, done: s === "done", status: s, startDate: o.start, dueDate: o.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: o.start, _isRecur: true }; };
-          // Past overdue undone instances
-          occs.filter(o => o.end < todayStr && !rd.includes(o.start)).forEach(o => tasks.push(mkInst(o)));
-          // Next upcoming (or current) undone instance — only one
-          const next = occs.find(o => o.end >= todayStr && !rd.includes(o.start));
-          if (next) tasks.push(mkInst(next));
+          // Show only ONE actionable instance: oldest overdue undone, or next upcoming undone.
+          // Avoids spamming list with every overdue + next instance, keeps recur tasks in
+          // their "natural" position relative to other tasks.
+          const undone = occs.filter(o => !rd.includes(o.start));
+          const overdue = undone.filter(o => o.end < todayStr);
+          const upcoming = undone.find(o => o.end >= todayStr);
+          const target = overdue.length > 0 ? overdue[0] : upcoming;
+          if (target) {
+            const s = rg.includes(target.start) ? "doing" : "todo";
+            const overdueCount = overdue.length;
+            tasks.push({ ...t, done: false, status: s, startDate: target.start, dueDate: target.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: target.start, _isRecur: true, _recurOverdueCount: overdueCount });
+          }
         } else {
           tasks.push({ ...t, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc });
         }
@@ -1732,7 +1738,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
           <div style={{ width: 4, height: 32, borderRadius: 2, background: t._barColor, flexShrink: 0 }} />
           <TaskStatusIcon task={t} onChange={() => onToggleTask(t._pId, t.id, t._recurDate)} size={16} />
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13, color: taskIsDone(t) ? "#adb5bd" : "#212529", textDecoration: taskIsDone(t) ? "line-through" : "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t._isRecur && <span style={{ fontSize: 10, marginRight: 4 }}>🔁</span>}{t.title || "未命名任务"}</div>
+            <div style={{ fontSize: 13, color: taskIsDone(t) ? "#adb5bd" : "#212529", textDecoration: taskIsDone(t) ? "line-through" : "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t._isRecur && <span style={{ fontSize: 10, marginRight: 4 }}>🔁</span>}{t.title || "未命名任务"}{t._recurOverdueCount > 1 && <span style={{ fontSize: 10, marginLeft: 6, color: "#E03131", fontWeight: 600 }}>(逾期 {t._recurOverdueCount})</span>}</div>
             <div style={{ fontSize: 10, color: "#adb5bd", marginTop: 2, display: "flex", gap: 8, flexWrap: "wrap" }}>
               <span>{t._pName || "未命名项目"}</span>
               {t.dueDate && <span style={{ color: !taskIsDone(t) && isOverdue(t.dueDate) ? "#E03131" : "#adb5bd" }}>截止 {fmtDate(t.dueDate)}</span>}
@@ -2496,7 +2502,7 @@ function App() {
   const saveTaskEdit = (origProjId, newProjId, updatedTask) => {
     setProjects(prev => {
       if (origProjId === newProjId) return prev.map(p => p.id === origProjId ? { ...p, tasks: p.tasks.map(t => t.id === updatedTask.id ? updatedTask : t) } : p);
-      return prev.map(p => { if (p.id === origProjId) return { ...p, tasks: p.tasks.filter(t => t.id !== updatedTask.id) }; if (p.id === newProjId) return { ...p, tasks: [...p.tasks, updatedTask] }; return p; });
+      return prev.map(p => { if (p.id === origProjId) return { ...p, tasks: p.tasks.filter(t => t.id !== updatedTask.id) }; if (p.id === newProjId) return { ...p, tasks: [updatedTask, ...p.tasks] }; return p; });
     });
   };
   const deleteTaskFromList = (projId, taskId) => {
