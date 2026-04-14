@@ -1984,8 +1984,8 @@ function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, o
           const subCollapsed = collapsedSubtasks[t.id];
           const realTaskIdx = p.tasks.indexOf(t);
           return (
-            <div key={t.id}>
-              <div draggable onDragStart={handleTaskDragStart(realTaskIdx)} onDragOver={handleTaskDragOver} onDragLeave={handleTaskDragLeave} onDrop={handleTaskDrop(realTaskIdx)} onDragEnd={handleTaskDragEnd} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 2px", cursor: "pointer" }} onClick={() => setDetailTask({ ...t, _pName: p.name, _pId: p.id, _barColor: color })}>
+            <div key={t.id} onDragOver={handleTaskDragOver} onDragLeave={handleTaskDragLeave} onDrop={handleTaskDrop(realTaskIdx)} style={{ padding: "2px 0" }}>
+              <div draggable onDragStart={handleTaskDragStart(realTaskIdx)} onDragEnd={handleTaskDragEnd} style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 2px", cursor: "pointer" }} onClick={() => setDetailTask({ ...t, _pName: p.name, _pId: p.id, _barColor: color })}>
                 <div style={{ color: "#e9ecef", flexShrink: 0, cursor: "grab" }}><GripIcon size={11} /></div>
                 <div style={{ width: 4, height: 20, borderRadius: 2, background: color, flexShrink: 0 }} />
                 <TaskStatusIcon task={t} onChange={() => onToggleTask(p.id, t.id)} size={14} />
@@ -2515,6 +2515,7 @@ function App() {
   const handleProjDragStart = (idx) => (e) => { dragProjIdxRef.current = idx; e.dataTransfer.effectAllowed = "move"; };
   const handleProjDragOver = (idx) => (e) => {
     e.preventDefault();
+    if (dragProjIdxRef.current === null) return; // skip if not a project drag (e.g. task drag bubbling)
     const rect = e.currentTarget.getBoundingClientRect();
     const mid = rect.top + rect.height / 2;
     clearDragClasses();
