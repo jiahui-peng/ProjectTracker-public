@@ -239,7 +239,13 @@ function ptSyncStatusText() {
 
 // UTF-8 safe base64 helpers (handles Chinese characters)
 function ptB64encode(str) {
-  return btoa(String.fromCharCode.apply(null, new TextEncoder().encode(str)));
+  const bytes = new TextEncoder().encode(str);
+  const CHUNK = 0x8000;
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(bin);
 }
 function ptB64decode(b64) {
   const bin = atob(b64);
@@ -873,6 +879,25 @@ const fmtTime = (ts) => { const d = new Date(ts); return `${d.getMonth()+1}/${d.
 const toDS = (d) => { const dt = typeof d === "string" ? new Date(d + "T00:00:00") : d; return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,"0")}-${String(dt.getDate()).padStart(2,"0")}`; };
 const diffDays = (a, b) => Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
 
+function validateTaskDates(task) {
+  if (task.startDate && task.dueDate && task.startDate > task.dueDate) {
+    return "开始日期不能晚于截止日期";
+  }
+  if (task.recur && task.recur.from && task.recur.until && task.recur.from > task.recur.until) {
+    return "重复结束日期不能早于开始日期";
+  }
+  if (task.recur && task.recur.type === "weekly") {
+    // weekday range wraps, any combination allowed
+  }
+  if (task.recur && task.recur.type === "monthly") {
+    const s = +task.recur.monthDayStart || 1;
+    const e = +task.recur.monthDayEnd || s;
+    if (s < 1 || s > 31 || e < 1 || e > 31) return "每月日期必须在 1–31 之间";
+    if (e < s) return "每月结束日不能早于开始日";
+  }
+  return "";
+}
+
 const PROJECT_PALETTE_GROUPS = [
   { label: "科研", colors: [
     { h: 185, s: 38, l: 58 }, { h: 195, s: 40, l: 62 }, { h: 175, s: 36, l: 60 }, { h: 205, s: 36, l: 64 },
@@ -1379,7 +1404,12 @@ function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onCl
   const pSat = proj ? projectSatOf(proj) : 30;
   const pLit = proj ? projectLitOf(proj) : 64;
   const barColor = resolveTaskColor(edit, projHue, 0, pSat, pLit);
-  const handleClose = () => { onSave(task._pId, projId, edit); onClose(); };
+  const handleClose = () => {
+    const err = validateTaskDates(edit);
+    if (err) { alert(err); return; }
+    onSave(task._pId, projId, edit);
+    onClose();
+  };
   const handleDelete = () => { onDelete(task._pId, task.id); onClose(); };
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.3)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 300, padding: 20 }} onClick={handleClose}>
@@ -1708,6 +1738,8 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
   const handleSubmitTask = () => {
     if (!newTitle.trim()) return;
     const task = { ...emptyTask(), title: newTitle.trim(), startDate: newStartDate, dueDate: newDueDate };
+    const err = validateTaskDates(task);
+    if (err) { alert(err); return; }
     if (creatingNew) {
       if (!newProjName.trim()) return;
       onAddTask(null, task, newProjName.trim());
@@ -1951,7 +1983,7 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
           {selectedTasks.length === 0 && <div style={{ textAlign: "center", padding: "16px 0", color: "#ced4da", fontSize: 13 }}>这一天没有安排任务</div>}
         </div>
       )}
-      {detailTask && <TaskDetailModal task={detailTask} onClose={() => setDetailTask(null)} onToggle={() => { onToggleTask(detailTask._pId, detailTask.id); setDetailTask(null); }} />}
+      {detailTask && <TaskDetailModal task={detailTask} onClose={() => setDetailTask(null)} onToggle={() => { onToggleTask(detailTask._pId, detailTask.id, detailTask._recurDate); setDetailTask(null); }} />}
     </div>
   );
 }
