@@ -1456,11 +1456,13 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
       p.tasks.forEach((t, ti) => {
         const bc = resolveTaskColor(t, pHue, ti, pSat, pLit);
         if (t.recur && t.recur.type && t.recur.type !== "none") {
+          const todayStr = toDS(now);
           const occs = getRecurOccurrences(t.recur, rangeStart, rangeEnd);
-          occs.forEach(occ => {
-            const isDone = (t.recurDone || []).includes(occ.start);
-            tasks.push({ ...t, done: isDone, startDate: occ.start, dueDate: occ.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: occ.start, _isRecur: true });
-          });
+          // Only show the next upcoming (or current) undone occurrence
+          const next = occs.find(o => o.end >= todayStr && !(t.recurDone || []).includes(o.start));
+          if (next) {
+            tasks.push({ ...t, done: false, startDate: next.start, dueDate: next.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: next.start, _isRecur: true });
+          }
         } else {
           tasks.push({ ...t, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc });
         }
