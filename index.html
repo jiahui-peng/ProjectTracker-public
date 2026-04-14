@@ -986,6 +986,7 @@ function Checkbox({ checked, onChange, size = 18 }) {
 // Task status: "todo" | "doing" | "done"
 const taskStatus = (t) => t.status || (t.done ? "done" : "todo");
 const taskIsDone = (t) => taskStatus(t) === "done";
+const taskIsDoing = (t) => taskStatus(t) === "doing";
 const nextStatus = (s) => s === "todo" ? "doing" : s === "doing" ? "done" : "todo";
 const STATUS_LABELS = { todo: "待完成", doing: "完成中", done: "已完成" };
 
@@ -1911,11 +1912,9 @@ function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask,
               const overdue = !t.done && isOverdue(t.dueDate);
               return (
                 <div key={t.id} style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }} onClick={() => setDetailTask({ ...t, _pName: p.name, _pId: p.id, _barColor: color })}>
-                  <div style={{ width: 18, height: 18, minWidth: 18, borderRadius: 4, background: t.done ? color : "transparent", border: t.done ? "none" : `2px dashed ${color}`, opacity: t.done ? 1 : 0.6, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                    {t.done && <Check size={10} stroke="#fff" strokeWidth="3" />}
-                  </div>
+                  <div style={{ width: 4, height: 20, borderRadius: 2, background: color, flexShrink: 0 }} />
                   <TaskStatusIcon task={t} onChange={() => onToggleTask(p.id, t.id)} size={14} />
-                  <span style={{ fontSize: 12, color: t.done ? "#adb5bd" : overdue ? "#E03131" : "#495057", textDecoration: t.done ? "line-through" : "none", fontWeight: 500, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.title || "未命名"}</span>
+                  <span style={{ fontSize: 12, color: taskIsDone(t) ? "#adb5bd" : overdue ? "#E03131" : "#495057", textDecoration: taskIsDone(t) ? "line-through" : "none", fontWeight: 500, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.title || "未命名"}</span>
                   {t.dueDate && <span style={{ fontSize: 10, color: overdue ? "#E03131" : "#ced4da", flexShrink: 0 }}>{new Date(t.dueDate + "T00:00:00").getMonth()+1}/{new Date(t.dueDate + "T00:00:00").getDate()}</span>}
                 </div>
               );
