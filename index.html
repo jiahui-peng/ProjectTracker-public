@@ -949,7 +949,7 @@ function getRecurOccurrences(recur, rangeStart, rangeEnd) {
   }
   return occ;
 }
-const emptySubtask = () => ({ id: uid(), title: "", done: false, note: "" });
+const emptySubtask = () => ({ id: uid(), title: "", done: false, status: "todo", priority: "medium", startDate: "", dueDate: "", tags: [], color: "", note: "", recur: null, recurDone: [], recurDoing: [] });
 
 // ─── Default Settings ───
 const DEFAULT_SETTINGS = { showCompleted: true, completedToBottom: true, autoCollapseCompleted: false, defaultView: "tasks" };
@@ -1339,7 +1339,7 @@ function TaskDetailModal({ task, onClose, onToggle }) {
 }
 
 // ─── Task Edit Modal (full editing from task list view) ───
-function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onClose }) {
+function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onClose, isSubtask }) {
   const [edit, setEdit] = useState(() => { const { _pName, _pId, _pIdx, _tIdx, _barColor, ...c } = task; return c; });
   const [projId, setProjId] = useState(task._pId);
   const [subOpen, setSubOpen] = useState(task.subtasks.length > 0);
@@ -1362,12 +1362,12 @@ function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onCl
             <button onClick={handleClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#868e96", padding: 2 }}><XIcon size={18} /></button>
           </div>
           <input value={edit.title} onChange={e => u({ title: e.target.value })} placeholder="任务名称…" style={{ width: "100%", border: "none", outline: "none", fontSize: 18, fontWeight: 600, color: edit.done ? "#adb5bd" : "#212529", background: "transparent", fontFamily: "inherit", textDecoration: edit.done ? "line-through" : "none", marginBottom: 16 }} />
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+          {!isSubtask && <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
             <span style={{ fontSize: 12, color: "#868e96", minWidth: 48 }}>项目</span>
             <select value={projId} onChange={e => setProjId(e.target.value)} style={{ flex: 1, border: "1px solid #e9ecef", borderRadius: 6, padding: "6px 10px", fontSize: 13, outline: "none", fontFamily: "inherit", color: "#495057", background: "#fff" }}>
               {projects.map(p => <option key={p.id} value={p.id}>{p.name || "未命名项目"}</option>)}
             </select>
-          </div>
+          </div>}
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
             <span style={{ fontSize: 12, color: "#868e96", minWidth: 48 }}>优先级</span>
             <select value={edit.priority} onChange={e => u({ priority: e.target.value })} style={{ border: "1px solid #e9ecef", borderRadius: 6, padding: "6px 10px", fontSize: 13, outline: "none", fontFamily: "inherit", color: PRIORITY_COLORS[edit.priority], background: "#fff", fontWeight: 600 }}>
@@ -1418,16 +1418,16 @@ function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onCl
             <span style={{ fontSize: 12, color: "#868e96", display: "block", marginBottom: 4 }}>备注</span>
             <textarea value={edit.note || ""} onChange={e => u({ note: e.target.value })} placeholder="添加备注…" style={{ width: "100%", minHeight: 60, border: "1px solid #e9ecef", borderRadius: 6, padding: "8px 10px", fontSize: 13, outline: "none", fontFamily: "inherit", color: "#495057", resize: "vertical", background: "#fafafa" }} />
           </div>
-          <div style={{ marginBottom: 16 }}>
+          {!isSubtask && <div style={{ marginBottom: 16 }}>
             <button onClick={() => setSubOpen(!subOpen)} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, display: "flex", alignItems: "center", gap: 4, fontSize: 12, color: "#868e96", marginBottom: 8 }}>
-              {subOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />} 子任务 {edit.subtasks.length > 0 && `(${edit.subtasks.filter(s => s.done).length}/${edit.subtasks.length})`}
+              {subOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />} 子任务 {edit.subtasks && edit.subtasks.length > 0 && `(${edit.subtasks.filter(s => taskIsDone(s)).length}/${edit.subtasks.length})`}
               {sp !== null && <div style={{ width: 50, marginLeft: 8 }}><ProgressBar value={sp} height={3} /></div>}
             </button>
             {subOpen && (<div>
-              {edit.subtasks.map(st => <SubtaskRow key={st.id} subtask={st} onUpdate={upd => u({ subtasks: edit.subtasks.map(x => x.id === upd.id ? upd : x) })} onDelete={() => u({ subtasks: edit.subtasks.filter(x => x.id !== st.id) })} />)}
-              <button onClick={() => u({ subtasks: [...edit.subtasks, emptySubtask()] })} style={{ background: "none", border: "none", cursor: "pointer", padding: "4px 0 4px 28px", display: "flex", alignItems: "center", gap: 4, fontSize: 12, color: "#adb5bd" }}><Plus size={12} /> 添加子任务</button>
+              {(edit.subtasks || []).map(st => <SubtaskRow key={st.id} subtask={st} onUpdate={upd => u({ subtasks: edit.subtasks.map(x => x.id === upd.id ? upd : x) })} onDelete={() => u({ subtasks: edit.subtasks.filter(x => x.id !== st.id) })} />)}
+              <button onClick={() => u({ subtasks: [...(edit.subtasks || []), emptySubtask()] })} style={{ background: "none", border: "none", cursor: "pointer", padding: "4px 0 4px 28px", display: "flex", alignItems: "center", gap: 4, fontSize: 12, color: "#adb5bd" }}><Plus size={12} /> 添加子任务</button>
             </div>)}
-          </div>
+          </div>}
           <div style={{ display: "flex", gap: 8 }}>
             <button onClick={() => { const ns = nextStatus(taskStatus(edit)); u({ status: ns, done: ns === "done" }); }} style={{ flex: 1, padding: "8px 0", background: taskIsDone(edit) ? "#f8f9fa" : taskIsDoing(edit) ? "#fff8e1" : "#343a40", color: taskIsDone(edit) ? "#495057" : taskIsDoing(edit) ? "#F08C00" : "#fff", border: taskIsDone(edit) ? "1px solid #dee2e6" : taskIsDoing(edit) ? "1px solid #F08C00" : "none", borderRadius: 6, fontSize: 13, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>{STATUS_LABELS[nextStatus(taskStatus(edit))]}</button>
             <button onClick={handleDelete} style={{ padding: "8px 16px", background: "#fff", color: "#E03131", border: "1px solid #fcc", borderRadius: 6, fontSize: 13, cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 4 }}><Trash size={14} /> 删除</button>
@@ -1878,55 +1878,121 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
   );
 }
 
-// ─── Project Overview (card per project, vertical task list) ───
-function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask, showDoneTask, onSaveTask, onDeleteTask, onUpdateProject, onDragStart, onDrop, onDragEnd }) {
+// ─── Project Overview (card per project, vertical task list with subtasks) ───
+function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, onToggleTask, showDoneTask, onSaveTask, onDeleteTask, onUpdateProject, onDeleteProject, onDragStart, onDrop, onDragEnd, setDetailTask, setSubtaskEdit }) {
+  const [collapsedSubtasks, setCollapsedSubtasks] = useState({});
+  const [huePickerOpen, setHuePickerOpen] = useState(false);
+  const huePickerRef = useRef(null);
+  useEffect(() => { if (!huePickerOpen) return; const h = (e) => { if (huePickerRef.current && !huePickerRef.current.contains(e.target)) setHuePickerOpen(false); }; document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h); }, [huePickerOpen]);
+  const pHue = projectHueOf(p, pIdx);
+  const pSat = projectSatOf(p);
+  const pLit = projectLitOf(p);
+  const pColor = getProjectColor(pHue, pSat, pLit);
+  const total = p.tasks.length, done = p.tasks.filter(t => taskIsDone(t)).length;
+  const rate = total > 0 ? Math.round((done / total) * 100) : 0;
+  const sortedTasks = [...p.tasks].sort((a, b) => {
+    const ad = taskIsDone(a), bd = taskIsDone(b);
+    if (ad !== bd) return ad ? 1 : -1;
+    return (a.dueDate || "9999").localeCompare(b.dueDate || "9999");
+  }).filter(t => showDoneTask || !taskIsDone(t));
+  const toggleSubtasks = (taskId) => setCollapsedSubtasks(prev => ({ ...prev, [taskId]: !prev[taskId] }));
+  return (
+    <div draggable onDragStart={onDragStart(realIdx)} onDragOver={(e) => { e.preventDefault(); const rect = e.currentTarget.getBoundingClientRect(); const mid = rect.top + rect.height / 2; document.querySelectorAll(".drag-insert-before,.drag-insert-after").forEach(el => el.classList.remove("drag-insert-before", "drag-insert-after")); e.currentTarget.classList.add(e.clientY < mid ? "drag-insert-before" : "drag-insert-after"); }} onDragLeave={(e) => e.currentTarget.classList.remove("drag-insert-before", "drag-insert-after")} onDrop={(e) => { document.querySelectorAll(".drag-insert-before,.drag-insert-after").forEach(el => el.classList.remove("drag-insert-before", "drag-insert-after")); onDrop(realIdx)(e); }} onDragEnd={onDragEnd} style={{ marginBottom: 16, padding: "16px 18px", background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, borderLeft: `5px solid ${pColor}`, transition: "outline 0.15s" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+        <div style={{ color: "#ced4da", cursor: "grab", flexShrink: 0 }}><GripIcon size={14} /></div>
+        <input value={p.name} onChange={e => onUpdateProject({ ...p, name: e.target.value })} placeholder="项目名称…" style={{ flex: 1, border: "none", outline: "none", fontSize: 15, fontWeight: 600, color: "#212529", background: "transparent", fontFamily: "inherit", minWidth: 0 }} />
+        <div ref={huePickerRef} style={{ position: "relative", flexShrink: 0 }}>
+          <button onClick={e => { e.stopPropagation(); setHuePickerOpen(!huePickerOpen); }} title="项目主色调" style={{ background: "none", border: "none", padding: 2, cursor: "pointer", display: "flex", alignItems: "center" }}>
+            <div style={{ width: 14, height: 14, borderRadius: "50%", background: pColor, border: "1px solid rgba(0,0,0,0.12)", boxShadow: huePickerOpen ? "0 0 0 2px rgba(26,26,26,0.15)" : "none" }} />
+          </button>
+          {huePickerOpen && <div onClick={e => e.stopPropagation()} style={{ position: "absolute", top: "100%", right: 0, marginTop: 6, background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "10px 12px", zIndex: 200, boxShadow: "0 8px 24px rgba(0,0,0,0.12)", width: 170 }}>
+            {PROJECT_PALETTE_GROUPS.map((g) => (
+              <div key={g.label} style={{ marginBottom: 6 }}>
+                <div style={{ fontSize: 10, color: "#adb5bd", marginBottom: 4, fontWeight: 500 }}>{g.label}</div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  {g.colors.map((c, i) => (
+                    <button key={i} onClick={() => { onUpdateProject({ ...p, hue: c.h, sat: c.s, lit: c.l, tasks: p.tasks.map(t => ({ ...t, color: "" })) }); setHuePickerOpen(false); }} style={{ width: 24, height: 24, borderRadius: "50%", background: hsl(c.h, c.s, c.l), border: (p.hue === c.h && projectSatOf(p) === c.s && projectLitOf(p) === c.l) ? "2px solid #1a1a1a" : "1px solid rgba(0,0,0,0.12)", cursor: "pointer", padding: 0, transition: "transform 0.1s", flexShrink: 0 }} onMouseEnter={e => e.currentTarget.style.transform = "scale(1.15)"} onMouseLeave={e => e.currentTarget.style.transform = "scale(1)"} />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>}
+        </div>
+        <NoteButton item={p} onUpdate={onUpdateProject} size={14} />
+        <span style={{ fontSize: 12, color: "#868e96", flexShrink: 0 }}>{done}/{total} <span style={{ fontWeight: 600, color: rate === 100 ? "#2B8A3E" : "#343a40" }}>{rate}%</span></span>
+        <button onClick={() => onDeleteProject(p.id)} title="删除项目" style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2, flexShrink: 0 }}><Trash size={14} /></button>
+      </div>
+      <div style={{ marginBottom: 12 }}><ProgressBar value={rate} height={4} /></div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {sortedTasks.map((t) => {
+          const color = resolveTaskColor(t, pHue, p.tasks.indexOf(t), pSat, pLit);
+          const overdue = !taskIsDone(t) && isOverdue(t.dueDate);
+          const subs = t.subtasks || [];
+          const subsVisible = subs.filter(s => showDoneTask || !taskIsDone(s));
+          const subCollapsed = collapsedSubtasks[t.id];
+          return (
+            <div key={t.id}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 0", cursor: "pointer" }} onClick={() => setDetailTask({ ...t, _pName: p.name, _pId: p.id, _barColor: color })}>
+                <div style={{ width: 4, height: 20, borderRadius: 2, background: color, flexShrink: 0 }} />
+                <TaskStatusIcon task={t} onChange={() => onToggleTask(p.id, t.id)} size={14} />
+                <span style={{ fontSize: 12.5, color: taskIsDone(t) ? "#adb5bd" : overdue ? "#E03131" : "#495057", textDecoration: taskIsDone(t) ? "line-through" : "none", fontWeight: 500, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.recur && <span style={{ fontSize: 10, marginRight: 3 }}>🔁</span>}{t.title || "未命名"}</span>
+                {subs.length > 0 && <button onClick={e => { e.stopPropagation(); toggleSubtasks(t.id); }} title={subCollapsed ? "展开子任务" : "折叠子任务"} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, color: "#adb5bd", display: "flex", alignItems: "center", fontSize: 10 }}>{subCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />} {subs.filter(s => taskIsDone(s)).length}/{subs.length}</button>}
+                {t.dueDate && <span style={{ fontSize: 10, color: overdue ? "#E03131" : "#ced4da", flexShrink: 0 }}>{new Date(t.dueDate + "T00:00:00").getMonth()+1}/{new Date(t.dueDate + "T00:00:00").getDate()}</span>}
+              </div>
+              {subs.length > 0 && !subCollapsed && (
+                <div style={{ marginLeft: 24, borderLeft: "1px solid #f1f3f5", paddingLeft: 10 }}>
+                  {subsVisible.map((st) => {
+                    const sOverdue = !taskIsDone(st) && isOverdue(st.dueDate);
+                    return (
+                      <div key={st.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 0", cursor: "pointer" }} onClick={() => setSubtaskEdit({ task: { ...st, _pName: p.name + " · " + (t.title || "任务"), _pId: p.id, _barColor: color }, parentTaskId: t.id, projectId: p.id })}>
+                        <TaskStatusIcon task={st} onChange={() => onUpdateProject({ ...p, tasks: p.tasks.map(x => x.id === t.id ? { ...x, subtasks: x.subtasks.map(s => s.id === st.id ? { ...s, status: nextStatus(taskStatus(s)), done: nextStatus(taskStatus(s)) === "done" } : s) } : x) })} size={12} />
+                        <span style={{ fontSize: 11.5, color: taskIsDone(st) ? "#adb5bd" : sOverdue ? "#E03131" : "#868e96", textDecoration: taskIsDone(st) ? "line-through" : "none", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{st.recur && <span style={{ fontSize: 9, marginRight: 3 }}>🔁</span>}{st.title || "未命名子任务"}</span>
+                        {st.dueDate && <span style={{ fontSize: 9, color: sOverdue ? "#E03131" : "#ced4da", flexShrink: 0 }}>{new Date(st.dueDate + "T00:00:00").getMonth()+1}/{new Date(st.dueDate + "T00:00:00").getDate()}</span>}
+                      </div>
+                    );
+                  })}
+                  <button onClick={() => onUpdateProject({ ...p, tasks: p.tasks.map(x => x.id === t.id ? { ...x, subtasks: [...(x.subtasks || []), emptySubtask()] } : x) })} style={{ background: "none", border: "none", cursor: "pointer", padding: "2px 0", display: "flex", alignItems: "center", gap: 3, fontSize: 10, color: "#ced4da", fontFamily: "inherit" }}><Plus size={10} /> 子任务</button>
+                </div>
+              )}
+              {subs.length === 0 && (
+                <div style={{ marginLeft: 24 }}>
+                  <button onClick={() => onUpdateProject({ ...p, tasks: p.tasks.map(x => x.id === t.id ? { ...x, subtasks: [emptySubtask()] } : x) })} style={{ background: "none", border: "none", cursor: "pointer", padding: "0 0 2px", display: "flex", alignItems: "center", gap: 3, fontSize: 10, color: "#e9ecef", fontFamily: "inherit" }} onMouseEnter={e => e.currentTarget.style.color = "#ced4da"} onMouseLeave={e => e.currentTarget.style.color = "#e9ecef"}><Plus size={10} /> 子任务</button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {sortedTasks.length === 0 && <span style={{ fontSize: 12, color: "#ced4da" }}>{total === 0 ? "暂无任务" : "无未完成任务"}</span>}
+      </div>
+      <button onClick={() => onUpdateProject({ ...p, tasks: [...p.tasks, emptyTask()] })} style={{ background: "none", border: "1px dashed #dee2e6", borderRadius: 6, padding: "6px 0", width: "100%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 4, fontSize: 12, color: "#adb5bd", marginTop: 8, fontFamily: "inherit" }} onMouseEnter={e => { e.currentTarget.style.borderColor = "#868e96"; e.currentTarget.style.color = "#868e96"; }} onMouseLeave={e => { e.currentTarget.style.borderColor = "#dee2e6"; e.currentTarget.style.color = "#adb5bd"; }}><Plus size={12} /> 添加任务</button>
+    </div>
+  );
+}
+
+function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask, showDoneTask, onSaveTask, onDeleteTask, onUpdateProject, onDeleteProject, onDragStart, onDrop, onDragEnd }) {
   const [detailTask, setDetailTask] = useState(null);
+  const [subtaskEdit, setSubtaskEdit] = useState(null); // { task, parentTaskId, projectId }
+  const handleSaveSubtask = (_orig, _new, updatedSubtask) => {
+    if (!subtaskEdit) return;
+    const { _pName, _pId, _pIdx, _tIdx, _barColor, ...clean } = updatedSubtask;
+    const proj = allProjects.find(p => p.id === subtaskEdit.projectId);
+    if (!proj) return;
+    onUpdateProject({ ...proj, tasks: proj.tasks.map(t => t.id === subtaskEdit.parentTaskId ? { ...t, subtasks: t.subtasks.map(s => s.id === clean.id ? clean : s) } : t) });
+  };
+  const handleDeleteSubtask = (_pId, subtaskId) => {
+    if (!subtaskEdit) return;
+    const proj = allProjects.find(p => p.id === subtaskEdit.projectId);
+    if (!proj) return;
+    onUpdateProject({ ...proj, tasks: proj.tasks.map(t => t.id === subtaskEdit.parentTaskId ? { ...t, subtasks: t.subtasks.filter(s => s.id !== subtaskId) } : t) });
+  };
   return (<>
     {projects.map((p, i) => {
       const pIdx = projectIndexMap[p.id] ?? i;
-      const pHue = projectHueOf(p, pIdx);
-      const pSat = projectSatOf(p);
-      const pLit = projectLitOf(p);
-      const pColor = getProjectColor(pHue, pSat, pLit);
-      const total = p.tasks.length, done = p.tasks.filter(t => t.done).length;
-      const rate = total > 0 ? Math.round((done / total) * 100) : 0;
-      const sortedTasks = [...p.tasks].sort((a, b) => {
-        if (a.done !== b.done) return a.done ? -1 : 1;
-        return (a.dueDate || "9999").localeCompare(b.dueDate || "9999");
-      }).filter(t => showDoneTask || !t.done);
       const realIdx = allProjects.indexOf(p);
-      return (
-        <div key={p.id} draggable onDragStart={onDragStart(realIdx)} onDragOver={(e) => { e.preventDefault(); const rect = e.currentTarget.getBoundingClientRect(); const mid = rect.top + rect.height / 2; document.querySelectorAll(".drag-insert-before,.drag-insert-after").forEach(el => el.classList.remove("drag-insert-before", "drag-insert-after")); e.currentTarget.classList.add(e.clientY < mid ? "drag-insert-before" : "drag-insert-after"); }} onDragLeave={(e) => e.currentTarget.classList.remove("drag-insert-before", "drag-insert-after")} onDrop={(e) => { document.querySelectorAll(".drag-insert-before,.drag-insert-after").forEach(el => el.classList.remove("drag-insert-before", "drag-insert-after")); onDrop(realIdx)(e); }} onDragEnd={onDragEnd} style={{ marginBottom: 16, padding: "16px 18px", background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, borderLeft: `5px solid ${pColor}`, transition: "outline 0.15s" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <div style={{ color: "#ced4da", cursor: "grab", flexShrink: 0 }}><GripIcon size={14} /></div>
-              <div style={{ fontSize: 14, fontWeight: 600, color: "#212529" }}>{p.name || "未命名项目"}</div>
-            </div>
-            <div style={{ fontSize: 12, color: "#868e96" }}>{done}/{total} <span style={{ fontWeight: 600, color: rate === 100 ? "#2B8A3E" : "#343a40" }}>{rate}%</span></div>
-          </div>
-          <div>
-          <div style={{ marginBottom: 12 }}><ProgressBar value={rate} height={4} /></div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {sortedTasks.map((t) => {
-              const color = resolveTaskColor(t, pHue, p.tasks.indexOf(t), pSat, pLit);
-              const overdue = !t.done && isOverdue(t.dueDate);
-              return (
-                <div key={t.id} style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }} onClick={() => setDetailTask({ ...t, _pName: p.name, _pId: p.id, _barColor: color })}>
-                  <div style={{ width: 4, height: 20, borderRadius: 2, background: color, flexShrink: 0 }} />
-                  <TaskStatusIcon task={t} onChange={() => onToggleTask(p.id, t.id)} size={14} />
-                  <span style={{ fontSize: 12, color: taskIsDone(t) ? "#adb5bd" : overdue ? "#E03131" : "#495057", textDecoration: taskIsDone(t) ? "line-through" : "none", fontWeight: 500, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.title || "未命名"}</span>
-                  {t.dueDate && <span style={{ fontSize: 10, color: overdue ? "#E03131" : "#ced4da", flexShrink: 0 }}>{new Date(t.dueDate + "T00:00:00").getMonth()+1}/{new Date(t.dueDate + "T00:00:00").getDate()}</span>}
-                </div>
-              );
-            })}
-            {sortedTasks.length === 0 && <span style={{ fontSize: 12, color: "#ced4da" }}>{total === 0 ? "暂无任务" : "无未完成任务"}</span>}
-          </div>
-          <button onClick={() => onUpdateProject({ ...p, tasks: [...p.tasks, emptyTask()] })} style={{ background: "none", border: "1px dashed #dee2e6", borderRadius: 6, padding: "6px 0", width: "100%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 4, fontSize: 12, color: "#adb5bd", marginTop: 8, fontFamily: "inherit" }} onMouseEnter={e => { e.currentTarget.style.borderColor = "#868e96"; e.currentTarget.style.color = "#868e96"; }} onMouseLeave={e => { e.currentTarget.style.borderColor = "#dee2e6"; e.currentTarget.style.color = "#adb5bd"; }}><Plus size={12} /> 添加任务</button>
-          </div>
-        </div>
-      );
+      return <ProjectOverviewCard key={p.id} p={p} realIdx={realIdx} pIdx={pIdx} allProjects={allProjects} projectIndexMap={projectIndexMap} onToggleTask={onToggleTask} showDoneTask={showDoneTask} onSaveTask={onSaveTask} onDeleteTask={onDeleteTask} onUpdateProject={onUpdateProject} onDeleteProject={onDeleteProject} onDragStart={onDragStart} onDrop={onDrop} onDragEnd={onDragEnd} setDetailTask={setDetailTask} setSubtaskEdit={setSubtaskEdit} />;
     })}
     {detailTask && <TaskEditModal task={detailTask} projects={allProjects} projectIndexMap={projectIndexMap} onSave={onSaveTask} onDelete={onDeleteTask} onClose={() => setDetailTask(null)} />}
+    {subtaskEdit && <TaskEditModal task={subtaskEdit.task} projects={allProjects} projectIndexMap={projectIndexMap} onSave={handleSaveSubtask} onDelete={handleDeleteSubtask} onClose={() => setSubtaskEdit(null)} isSubtask={true} />}
   </>);
 }
 
@@ -2437,12 +2503,7 @@ function App() {
       ) : view === "tasks" ? (
         <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||40}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} />
       ) : view === "list" ? (<>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
-          <div style={{ display: "flex", gap: 4 }}>
-            {[["overview", "简略"], ["detail", "详细"]].map(([k, l]) => (
-              <button key={k} onClick={() => setListMode(k)} style={{ background: listMode === k ? "#343a40" : "transparent", color: listMode === k ? "#fff" : "#868e96", border: "none", borderRadius: 5, padding: "5px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", transition: "all 0.15s", fontFamily: "inherit" }}>{l}</button>
-            ))}
-          </div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#868e96", cursor: "pointer", userSelect: "none" }}>
               <input type="checkbox" checked={showDoneProj} onChange={() => setShowDoneProj(!showDoneProj)} style={{ accentColor: "#343a40" }} /> 已完成项目
@@ -2452,21 +2513,7 @@ function App() {
             </label>
           </div>
         </div>
-        {listMode === "detail" ? (<>
-          {visibleProjects.map((p, i) => {
-            const realIdx = projects.indexOf(p);
-            return <ProjectCard key={p.id} project={p} projIdx={projectIndexMap[p.id] ?? i}
-              onUpdate={updateProject} onDelete={() => deleteProject(p.id)}
-              onDragStart={handleProjDragStart(realIdx)}
-              onDragOver={handleProjDragOver(realIdx)}
-              onDrop={handleProjDrop(realIdx)}
-              onDragEnd={handleProjDragEnd}
-              settings={{ ...settings, showCompleted: showDoneTask }}
-            />;
-          })}
-        </>) : (
-          <ProjectOverview projects={visibleProjects} allProjects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} showDoneTask={showDoneTask} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onUpdateProject={updateProject} onDragStart={handleProjDragStart} onDrop={handleProjDrop} onDragEnd={handleProjDragEnd} />
-        )}
+        <ProjectOverview projects={visibleProjects} allProjects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} showDoneTask={showDoneTask} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onUpdateProject={updateProject} onDeleteProject={deleteProject} onDragStart={handleProjDragStart} onDrop={handleProjDrop} onDragEnd={handleProjDragEnd} />
         {projects.length === 0 && <div style={{ textAlign: "center", padding: "60px 0", color: "#adb5bd" }}><div style={{ fontSize: 40, marginBottom: 12 }}>□</div><p style={{ fontSize: 14, margin: 0 }}>还没有项目</p><p style={{ fontSize: 12, marginTop: 4 }}>点击下方按钮开始</p></div>}
         <button onClick={addProject} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", padding: "14px 0", background: "#343a40", color: "#fff", border: "none", borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: "pointer", transition: "background 0.15s", fontFamily: "inherit", marginTop: 8 }} onMouseEnter={(e) => (e.currentTarget.style.background = "#212529")} onMouseLeave={(e) => (e.currentTarget.style.background = "#343a40")}><Plus size={16} /> 新建项目</button>
       </>) : view === "stats" ? (
