@@ -2311,10 +2311,13 @@ function App() {
   const handleProjDragLeave = (e) => { e.currentTarget.classList.remove("drag-insert-before", "drag-insert-after"); };
   const handleProjDrop = (idx) => (e) => {
     e.preventDefault(); clearDragClasses();
-    if (dragProjIdxRef.current === null || dragProjIdxRef.current === idx) return;
+    const src = dragProjIdxRef.current;
+    if (src === null || src === idx) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const insertIdx = e.clientY < rect.top + rect.height / 2 ? idx : idx + 1;
     const newProjects = [...projects];
-    const [moved] = newProjects.splice(dragProjIdxRef.current, 1);
-    newProjects.splice(idx, 0, moved);
+    const [moved] = newProjects.splice(src, 1);
+    newProjects.splice(src < insertIdx ? insertIdx - 1 : insertIdx, 0, moved);
     setProjects(newProjects);
     dragProjIdxRef.current = null;
     setDragProjIdx(null);
