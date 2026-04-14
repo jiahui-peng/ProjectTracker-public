@@ -1696,25 +1696,16 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
     return tasks;
   }, [projects, projectIndexMap]);
 
-  const weekData = useMemo(() => {
-    const labelShown = new Set();
-    return weeks.map((weekDates) => {
-      const first = weekDates.find(Boolean), last = [...weekDates].reverse().find(Boolean);
-      if (!first || !last) return [];
-      const visible = calTasks.filter((t) => t._start <= last && t._end >= first).map((t) => {
-        const vs = t._start < first ? first : t._start, ve = t._end > last ? last : t._end;
-        const sc = weekDates.indexOf(vs), ec = weekDates.indexOf(ve);
-        const sl = !labelShown.has(t.id); if (sl) labelShown.add(t.id);
-        return { ...t, sc, ec, span: ec - sc + 1, contL: t._start < first, contR: t._end > last, showLabel: sl };
-      });
-      const lanes = [];
-      return visible.map((t) => { let lane = lanes.findIndex((e) => e < t.sc); if (lane === -1) { lane = lanes.length; lanes.push(-1); } lanes[lane] = t.ec; return { ...t, lane }; });
+  const dayTasksMap = useMemo(() => {
+    const m = {};
+    calTasks.forEach(t => {
+      let d = t._start;
+      while (d <= t._end) { if (!m[d]) m[d] = []; m[d].push(t); const nd = new Date(d + "T00:00:00"); nd.setDate(nd.getDate() + 1); d = toDS(nd); }
     });
-  }, [weeks, calTasks]);
+    return m;
+  }, [calTasks]);
 
-  const selectedTasks = useMemo(() => { if (!selectedDate) return []; return calTasks.filter((t) => t._start <= selectedDate && t._end >= selectedDate); }, [selectedDate, calTasks]);
-
-  const barTextStyle = (done) => ({ fontSize: 10, fontWeight: 600, lineHeight: "18px", color: done ? "rgba(255,255,255,0.7)" : "#ffffff", textShadow: "0 1px 3px rgba(0,0,0,0.45), 0 0 1px rgba(0,0,0,0.2)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: done ? "line-through" : "none" });
+  const selectedTasks = useMemo(() => { if (!selectedDate) return []; return dayTasksMap[selectedDate] || []; }, [selectedDate, dayTasksMap]);
 
   return (
     <div style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "16px 8px", marginBottom: 16 }}>
@@ -1727,48 +1718,25 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
         <button onClick={() => { setViewMonth(new Date(today.getFullYear(), today.getMonth(), 1)); setSelectedDate(toDS(today)); }} style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 4, padding: "3px 10px", fontSize: 12, color: "#495057", cursor: "pointer", fontFamily: "inherit" }}>今天</button>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>{WEEKDAYS.map((w) => <div key={w} style={{ textAlign: "center", fontSize: 11, color: "#adb5bd", fontWeight: 500, padding: "4px 0" }}>{w}</div>)}</div>
-      {weeks.map((weekDates, wi) => {
-        const tasks = weekData[wi] || [];
-        const maxLane = tasks.length > 0 ? Math.max(...tasks.map((t) => t.lane)) : -1;
-        const showLanes = maxLane + 1;
-        const extra = 0;
-        return (
-          <div key={wi} style={{ borderTop: "1px solid #f1f3f5" }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
-              {weekDates.map((ds, di) => {
-                if (!ds) return <div key={`e-${wi}-${di}`} style={{ padding: "4px 0" }} />;
-                const day = new Date(ds + "T00:00:00").getDate();
-                const isToday = sameDay(new Date(ds + "T00:00:00"), today);
-                const isSel = selectedDate === ds;
-                return (<div key={ds} onClick={() => setSelectedDate(isSel ? null : ds)} style={{ textAlign: "center", padding: "4px 0 2px", cursor: "pointer", background: isSel ? "#f5f5f5" : "transparent", borderRadius: 4 }}>
-                  <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 24, height: 24, borderRadius: "50%", background: isToday ? "#343a40" : "transparent", color: isToday ? "#fff" : isSel ? "#343a40" : "#495057", fontSize: 12, fontWeight: isToday ? 700 : 400 }}>{day}</span>
-                </div>);
-              })}
-            </div>
-            {Array.from({ length: showLanes }).map((_, lane) => {
-              const lt = tasks.filter((t) => t.lane === lane);
-              const cells = []; let col = 0;
-              while (col < 7) { const t = lt.find((t) => t.sc === col); if (t) { cells.push({ type: "bar", task: t }); col += t.span; } else { cells.push({ type: "empty" }); col++; } }
-              return (
-                <div key={lane} style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", padding: "1px 0" }}>
-                  {cells.map((cell, ci) => {
-                    if (cell.type === "empty") return <div key={ci} style={{ height: 20 }} />;
-                    const t = cell.task;
-                    const bg = t.done ? "#c8c8c8" : t._barColor;
-                    return (
-                      <div key={ci} style={{ gridColumn: `${t.sc + 1} / span ${t.span}`, height: 20, padding: "0 1px" }} onClick={(e) => { e.stopPropagation(); setDetailTask(t); }}>
-                        <div style={{ width: "100%", height: 18, background: bg, borderRadius: t.contL && t.contR ? 0 : t.contL ? "0 4px 4px 0" : t.contR ? "4px 0 0 4px" : 4, display: "flex", alignItems: "center", padding: "0 6px", cursor: "pointer", overflow: "hidden", opacity: t.done ? 0.5 : 1 }}>
-                          {t.showLabel && <span style={barTextStyle(t.done)}>{t.title || "未命名"}</span>}
-                        </div>
-                      </div>
-                    );
-                  })}
+      {weeks.map((weekDates, wi) => (
+        <div key={wi} style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", borderTop: "1px solid #f1f3f5" }}>
+          {weekDates.map((ds, di) => {
+            if (!ds) return <div key={`e-${wi}-${di}`} style={{ padding: "6px 0", minHeight: 56 }} />;
+            const day = new Date(ds + "T00:00:00").getDate();
+            const isToday = sameDay(new Date(ds + "T00:00:00"), today);
+            const isSel = selectedDate === ds;
+            const dt = dayTasksMap[ds] || [];
+            return (
+              <div key={ds} onClick={() => setSelectedDate(isSel ? null : ds)} style={{ padding: "4px 2px", minHeight: 56, cursor: "pointer", background: isSel ? "#f8f9fa" : "transparent", borderRadius: 4, display: "flex", flexDirection: "column", alignItems: "center" }}>
+                <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, borderRadius: "50%", background: isToday ? "#343a40" : "transparent", color: isToday ? "#fff" : isSel ? "#343a40" : "#495057", fontSize: 11, fontWeight: isToday ? 700 : 400, marginBottom: 3 }}>{day}</span>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 2, justifyContent: "center" }}>
+                  {dt.map(t => <div key={t.id} style={{ width: 7, height: 7, borderRadius: "50%", background: t._barColor, opacity: t.done ? 0.35 : 1 }} />)}
                 </div>
-              );
-            })}
-            {extra > 0 && <div style={{ fontSize: 9, color: "#adb5bd", paddingLeft: 4, paddingBottom: 2 }}>+{extra} 更多</div>}
-          </div>
-        );
+              </div>
+            );
+          })}
+        </div>
+      ))}
       })}
       {projects.length > 0 && (
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap", padding: "12px 8px 4px", borderTop: "1px solid #f1f3f5", marginTop: 4 }}>
