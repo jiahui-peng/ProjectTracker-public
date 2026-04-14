@@ -1875,7 +1875,7 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
         }
       });
     });
-    tasks.sort((a, b) => a._start.localeCompare(b._start));
+    tasks.sort((a, b) => { if (a._pIdx !== b._pIdx) return a._pIdx - b._pIdx; return a._tIdx - b._tIdx; });
     return tasks;
   }, [projects, projectIndexMap, year, month]);
 
