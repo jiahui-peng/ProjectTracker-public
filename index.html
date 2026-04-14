@@ -2184,10 +2184,16 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
       const pLit = projectLitOf(p);
       const pColor = getProjectColor(pHue, pSat, pLit);
       p.tasks.forEach(t => {
+        // Dedupe per (task + recurDate + day): show only the latest non-todo status change per day
+        const byBucket = new Map();
         (t.clicks || []).forEach(c => {
-          if (c.status === "todo") return; // only "doing" or "done" actions count as activity
-          list.push({ ts: c.ts, status: c.status, recurDate: c.recurDate, taskId: t.id, taskTitle: t.title, projectName: p.name, projectColor: pColor });
+          if (c.status === "todo") return;
+          const dayStr = toDS(new Date(c.ts));
+          const key = `${c.recurDate || ""}|${dayStr}`;
+          const prev = byBucket.get(key);
+          if (!prev || c.ts > prev.ts) byBucket.set(key, c);
         });
+        byBucket.forEach(c => list.push({ ts: c.ts, status: c.status, recurDate: c.recurDate, taskId: t.id, taskTitle: t.title, projectName: p.name, projectColor: pColor }));
       });
     });
     list.sort((a, b) => b.ts - a.ts);
