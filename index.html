@@ -1914,7 +1914,7 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
 }
 
 // ─── Project Overview (card per project, vertical task list with subtasks) ───
-function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, onToggleTask, showDoneTask, showSubtasks, onSaveTask, onDeleteTask, onUpdateProject, onDeleteProject, onTrashSubtask, onDragStart, onDrop, onDragEnd, setDetailTask, setSubtaskEdit }) {
+function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, onToggleTask, showDoneTask, showSubtasks, onSaveTask, onDeleteTask, onUpdateProject, onDeleteProject, onTrashSubtask, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd, setDetailTask, setSubtaskEdit }) {
   const [collapsedSubtasks, setCollapsedSubtasks] = useState({});
   const [huePickerOpen, setHuePickerOpen] = useState(false);
   const huePickerRef = useRef(null);
@@ -1949,9 +1949,9 @@ function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, o
   }).filter(t => showDoneTask || !taskIsDone(t));
   const toggleSubtasks = (taskId) => setCollapsedSubtasks(prev => ({ ...prev, [taskId]: !prev[taskId] }));
   return (
-    <div draggable onDragStart={onDragStart(realIdx)} onDragOver={(e) => { e.preventDefault(); const rect = e.currentTarget.getBoundingClientRect(); const mid = rect.top + rect.height / 2; document.querySelectorAll(".drag-insert-before,.drag-insert-after").forEach(el => el.classList.remove("drag-insert-before", "drag-insert-after")); e.currentTarget.classList.add(e.clientY < mid ? "drag-insert-before" : "drag-insert-after"); }} onDragLeave={(e) => e.currentTarget.classList.remove("drag-insert-before", "drag-insert-after")} onDrop={(e) => { document.querySelectorAll(".drag-insert-before,.drag-insert-after").forEach(el => el.classList.remove("drag-insert-before", "drag-insert-after")); onDrop(realIdx)(e); }} onDragEnd={onDragEnd} style={{ marginBottom: 16, padding: "16px 18px", background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, borderLeft: `5px solid ${pColor}`, transition: "outline 0.15s" }}>
+    <div onDragOver={onDragOver(realIdx)} onDragLeave={onDragLeave} onDrop={onDrop(realIdx)} style={{ marginBottom: 16, padding: "16px 18px", background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, borderLeft: `5px solid ${pColor}`, transition: "outline 0.15s" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-        <div style={{ color: "#ced4da", cursor: "grab", flexShrink: 0 }}><GripIcon size={14} /></div>
+        <div draggable onDragStart={onDragStart(realIdx)} onDragEnd={onDragEnd} title="拖动调整项目顺序" style={{ color: "#ced4da", cursor: "grab", flexShrink: 0 }}><GripIcon size={14} /></div>
         <input value={p.name} onChange={e => onUpdateProject({ ...p, name: e.target.value })} placeholder="项目名称…" style={{ flex: 1, border: "none", outline: "none", fontSize: 15, fontWeight: 600, color: "#212529", background: "transparent", fontFamily: "inherit", minWidth: 0 }} />
         <div ref={huePickerRef} style={{ position: "relative", flexShrink: 0 }}>
           <button onClick={e => { e.stopPropagation(); setHuePickerOpen(!huePickerOpen); }} title="项目主色调" style={{ background: "none", border: "none", padding: 2, cursor: "pointer", display: "flex", alignItems: "center" }}>
@@ -2027,7 +2027,7 @@ function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, o
   );
 }
 
-function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask, showDoneTask, showSubtasks, onSaveTask, onDeleteTask, onUpdateProject, onDeleteProject, onTrashSubtask, onDragStart, onDrop, onDragEnd }) {
+function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask, showDoneTask, showSubtasks, onSaveTask, onDeleteTask, onUpdateProject, onDeleteProject, onTrashSubtask, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd }) {
   const [detailTask, setDetailTask] = useState(null);
   const [subtaskEdit, setSubtaskEdit] = useState(null); // { task, parentTaskId, projectId }
   const handleSaveSubtask = (_orig, _new, updatedSubtask) => {
@@ -2047,7 +2047,7 @@ function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask,
     {projects.map((p, i) => {
       const pIdx = projectIndexMap[p.id] ?? i;
       const realIdx = allProjects.indexOf(p);
-      return <ProjectOverviewCard key={p.id} p={p} realIdx={realIdx} pIdx={pIdx} allProjects={allProjects} projectIndexMap={projectIndexMap} onToggleTask={onToggleTask} showDoneTask={showDoneTask} showSubtasks={showSubtasks} onSaveTask={onSaveTask} onDeleteTask={onDeleteTask} onUpdateProject={onUpdateProject} onDeleteProject={onDeleteProject} onTrashSubtask={onTrashSubtask} onDragStart={onDragStart} onDrop={onDrop} onDragEnd={onDragEnd} setDetailTask={setDetailTask} setSubtaskEdit={setSubtaskEdit} />;
+      return <ProjectOverviewCard key={p.id} p={p} realIdx={realIdx} pIdx={pIdx} allProjects={allProjects} projectIndexMap={projectIndexMap} onToggleTask={onToggleTask} showDoneTask={showDoneTask} showSubtasks={showSubtasks} onSaveTask={onSaveTask} onDeleteTask={onDeleteTask} onUpdateProject={onUpdateProject} onDeleteProject={onDeleteProject} onTrashSubtask={onTrashSubtask} onDragStart={onDragStart} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop} onDragEnd={onDragEnd} setDetailTask={setDetailTask} setSubtaskEdit={setSubtaskEdit} />;
     })}
     {detailTask && <TaskEditModal task={detailTask} projects={allProjects} projectIndexMap={projectIndexMap} onSave={onSaveTask} onDelete={onDeleteTask} onClose={() => setDetailTask(null)} />}
     {subtaskEdit && <TaskEditModal task={subtaskEdit.task} projects={allProjects} projectIndexMap={projectIndexMap} onSave={handleSaveSubtask} onDelete={handleDeleteSubtask} onClose={() => setSubtaskEdit(null)} isSubtask={true} />}
@@ -2578,7 +2578,7 @@ function App() {
             </label>
           </div>
         </div>
-        <ProjectOverview projects={visibleProjects} allProjects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} showDoneTask={showDoneTask} showSubtasks={showSubtasksProj} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onUpdateProject={updateProject} onDeleteProject={deleteProject} onTrashSubtask={trashSubtask} onDragStart={handleProjDragStart} onDrop={handleProjDrop} onDragEnd={handleProjDragEnd} />
+        <ProjectOverview projects={visibleProjects} allProjects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} showDoneTask={showDoneTask} showSubtasks={showSubtasksProj} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onUpdateProject={updateProject} onDeleteProject={deleteProject} onTrashSubtask={trashSubtask} onDragStart={handleProjDragStart} onDragOver={handleProjDragOver} onDragLeave={handleProjDragLeave} onDrop={handleProjDrop} onDragEnd={handleProjDragEnd} />
         {projects.length === 0 && <div style={{ textAlign: "center", padding: "60px 0", color: "#adb5bd" }}><div style={{ fontSize: 40, marginBottom: 12 }}>□</div><p style={{ fontSize: 14, margin: 0 }}>还没有项目</p><p style={{ fontSize: 12, marginTop: 4 }}>点击下方按钮开始</p></div>}
         <button onClick={addProject} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", padding: "14px 0", background: "#343a40", color: "#fff", border: "none", borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: "pointer", transition: "background 0.15s", fontFamily: "inherit", marginTop: 8 }} onMouseEnter={(e) => (e.currentTarget.style.background = "#212529")} onMouseLeave={(e) => (e.currentTarget.style.background = "#343a40")}><Plus size={16} /> 新建项目</button>
       </>) : view === "stats" ? (
