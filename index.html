@@ -907,7 +907,47 @@ function loadData() { try { const raw = localStorage.getItem(STORAGE_KEY); retur
 function saveData(data) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) { console.error(e); } }
 
 const emptyProject = () => ({ id: uid(), name: "", tasks: [], createdAt: Date.now(), note: "" });
-const emptyTask = () => ({ id: uid(), title: "", done: false, priority: "medium", startDate: "", dueDate: "", tags: [], subtasks: [], color: "", note: "" });
+const emptyTask = () => ({ id: uid(), title: "", done: false, priority: "medium", startDate: "", dueDate: "", tags: [], subtasks: [], color: "", note: "", recur: null, recurDone: [] });
+// Recurrence: generate occurrences [{start,end}, ...] within a date range
+const WEEKDAY_NAMES = ["日","一","二","三","四","五","六"];
+function getRecurOccurrences(recur, rangeStart, rangeEnd) {
+  if (!recur || !recur.type || recur.type === "none") return [];
+  const occ = [];
+  const from = recur.from || rangeStart;
+  const until = recur.until ? (recur.until < rangeEnd ? recur.until : rangeEnd) : rangeEnd;
+  if (recur.type === "daily" || recur.type === "everyN") {
+    const step = recur.type === "everyN" ? (recur.interval || 2) : 1;
+    let d = new Date(from + "T00:00:00");
+    const end = new Date(until + "T00:00:00");
+    while (d <= end) { const ds = toDS(d); if (ds >= rangeStart) occ.push({ start: ds, end: ds }); d.setDate(d.getDate() + step); }
+  } else if (recur.type === "weekly") {
+    const wds = recur.weekdayStart ?? 1, wde = recur.weekdayEnd ?? wds;
+    const interval = recur.interval || 1;
+    let d = new Date(from + "T00:00:00");
+    // align to Monday of that week
+    const dow = d.getDay(); d.setDate(d.getDate() - ((dow + 6) % 7));
+    const end = new Date(until + "T00:00:00"); end.setDate(end.getDate() + 7);
+    while (d <= end) {
+      const s = new Date(d); s.setDate(s.getDate() + ((wds + 6) % 7));
+      const e = new Date(d); e.setDate(e.getDate() + ((wde + 6) % 7));
+      const ss = toDS(s), se = toDS(e);
+      if (se >= rangeStart && ss <= until && ss >= from) occ.push({ start: ss, end: se });
+      d.setDate(d.getDate() + 7 * interval);
+    }
+  } else if (recur.type === "monthly") {
+    const mds = recur.monthDayStart || 1, mde = recur.monthDayEnd || mds;
+    const interval = recur.interval || 1;
+    let date = new Date(from + "T00:00:00"); date.setDate(1);
+    const end = new Date(until + "T00:00:00");
+    while (date <= end) {
+      const y = date.getFullYear(), m = date.getMonth(), dim = new Date(y, m + 1, 0).getDate();
+      const ss = toDS(new Date(y, m, Math.min(mds, dim))), se = toDS(new Date(y, m, Math.min(mde, dim)));
+      if (se >= rangeStart && ss <= until && ss >= from) occ.push({ start: ss, end: se });
+      date.setMonth(date.getMonth() + interval);
+    }
+  }
+  return occ;
+}
 const emptySubtask = () => ({ id: uid(), title: "", done: false, note: "" });
 
 // ─── Default Settings ───
@@ -1323,6 +1363,32 @@ function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onCl
               {edit.startDate && edit.dueDate && <span style={{ fontSize: 11, color: "#adb5bd" }}>{diffDays(edit.startDate, edit.dueDate) + 1} 天</span>}
             </div>
           </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 12, color: "#868e96", minWidth: 48 }}>重复</span>
+            <select value={edit.recur?.type || "none"} onChange={e => { const t = e.target.value; if (t === "none") u({ recur: null }); else u({ recur: { type: t, interval: t === "everyN" ? 2 : 1, weekdayStart: 1, weekdayEnd: 1, monthDayStart: 1, monthDayEnd: 1, from: edit.dueDate || toDS(new Date()), until: "" } }); }} style={{ border: "1px solid #e9ecef", borderRadius: 6, padding: "6px 10px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057", background: "#fff" }}>
+              <option value="none">不重复</option>
+              <option value="daily">每天</option>
+              <option value="weekly">每周</option>
+              <option value="monthly">每月</option>
+              <option value="everyN">每N天</option>
+            </select>
+            {edit.recur && edit.recur.type === "everyN" && <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, color: "#495057" }}>每 <input type="number" min={2} value={edit.recur.interval || 2} onChange={e => u({ recur: { ...edit.recur, interval: +e.target.value } })} style={{ width: 48, border: "1px solid #e9ecef", borderRadius: 4, padding: "3px 6px", fontSize: 12, outline: "none", fontFamily: "inherit", textAlign: "center" }} /> 天</div>}
+            {edit.recur && edit.recur.type === "weekly" && <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, color: "#495057" }}>
+              <select value={edit.recur.weekdayStart ?? 1} onChange={e => u({ recur: { ...edit.recur, weekdayStart: +e.target.value } })} style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "3px 6px", fontSize: 12, outline: "none", fontFamily: "inherit" }}>{[1,2,3,4,5,6,0].map(d => <option key={d} value={d}>周{WEEKDAY_NAMES[d]}</option>)}</select>
+              → <select value={edit.recur.weekdayEnd ?? edit.recur.weekdayStart ?? 1} onChange={e => u({ recur: { ...edit.recur, weekdayEnd: +e.target.value } })} style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "3px 6px", fontSize: 12, outline: "none", fontFamily: "inherit" }}>{[1,2,3,4,5,6,0].map(d => <option key={d} value={d}>周{WEEKDAY_NAMES[d]}</option>)}</select>
+            </div>}
+            {edit.recur && edit.recur.type === "monthly" && <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, color: "#495057" }}>
+              <input type="number" min={1} max={31} value={edit.recur.monthDayStart || 1} onChange={e => u({ recur: { ...edit.recur, monthDayStart: +e.target.value } })} style={{ width: 48, border: "1px solid #e9ecef", borderRadius: 4, padding: "3px 6px", fontSize: 12, outline: "none", textAlign: "center" }} /> 号 →
+              <input type="number" min={1} max={31} value={edit.recur.monthDayEnd || edit.recur.monthDayStart || 1} onChange={e => u({ recur: { ...edit.recur, monthDayEnd: +e.target.value } })} style={{ width: 48, border: "1px solid #e9ecef", borderRadius: 4, padding: "3px 6px", fontSize: 12, outline: "none", textAlign: "center" }} /> 号
+            </div>}
+          </div>
+          {edit.recur && <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, paddingLeft: 56, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 11, color: "#adb5bd" }}>从</span>
+            <input type="date" value={edit.recur.from || ""} onChange={e => u({ recur: { ...edit.recur, from: e.target.value } })} style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "3px 6px", fontSize: 11, outline: "none", fontFamily: "inherit", color: "#495057" }} />
+            <span style={{ fontSize: 11, color: "#adb5bd" }}>到</span>
+            <input type="date" value={edit.recur.until || ""} onChange={e => u({ recur: { ...edit.recur, until: e.target.value } })} style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "3px 6px", fontSize: 11, outline: "none", fontFamily: "inherit", color: "#495057" }} />
+            <span style={{ fontSize: 10, color: "#ced4da" }}>(留空=永远)</span>
+          </div>}
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
             <span style={{ fontSize: 12, color: "#868e96", minWidth: 48 }}>标签</span>
             <TagSelector selected={edit.tags} onChange={tags => u({ tags })} />
@@ -1378,6 +1444,10 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
 
   const allTasks = useMemo(() => {
     const tasks = [];
+    const now = new Date();
+    const rangeStart = toDS(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+    const rangeEndD = new Date(now); rangeEndD.setDate(rangeEndD.getDate() + 60);
+    const rangeEnd = toDS(rangeEndD);
     projects.forEach((p) => {
       const pIdx = projectIndexMap[p.id] ?? 0;
       const pHue = projectHueOf(p, pIdx);
@@ -1385,7 +1455,15 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
       const pLit = projectLitOf(p);
       p.tasks.forEach((t, ti) => {
         const bc = resolveTaskColor(t, pHue, ti, pSat, pLit);
-        tasks.push({ ...t, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc });
+        if (t.recur && t.recur.type && t.recur.type !== "none") {
+          const occs = getRecurOccurrences(t.recur, rangeStart, rangeEnd);
+          occs.forEach(occ => {
+            const isDone = (t.recurDone || []).includes(occ.start);
+            tasks.push({ ...t, done: isDone, startDate: occ.start, dueDate: occ.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: occ.start, _isRecur: true });
+          });
+        } else {
+          tasks.push({ ...t, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc });
+        }
       });
     });
     return tasks;
@@ -1608,9 +1686,9 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
         <div key={t.id + t._pId} draggable onDragStart={handleDragStart(idx)} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop(idx)} onDragEnd={handleDragEnd} onClick={() => setDetailTask(t)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px", borderBottom: "1px solid #f8f9fa", cursor: "grab", opacity: dragIdx === idx ? 0.4 : (t.done ? 0.5 : 1), transition: "background 0.1s, opacity 0.15s" }} onMouseEnter={e => { if (dragIdx === null) e.currentTarget.style.background = "#fafafa"; }} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
           <div style={{ color: "#ced4da", cursor: "grab", flexShrink: 0 }}><GripIcon size={14} /></div>
           <div style={{ width: 4, height: 32, borderRadius: 2, background: t._barColor, flexShrink: 0 }} />
-          <Checkbox checked={t.done} onChange={() => onToggleTask(t._pId, t.id)} size={16} />
+          <Checkbox checked={t.done} onChange={() => onToggleTask(t._pId, t.id, t._recurDate)} size={16} />
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13, color: t.done ? "#adb5bd" : "#212529", textDecoration: t.done ? "line-through" : "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.title || "未命名任务"}</div>
+            <div style={{ fontSize: 13, color: t.done ? "#adb5bd" : "#212529", textDecoration: t.done ? "line-through" : "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t._isRecur && <span style={{ fontSize: 10, marginRight: 4 }}>🔁</span>}{t.title || "未命名任务"}</div>
             <div style={{ fontSize: 10, color: "#adb5bd", marginTop: 2, display: "flex", gap: 8, flexWrap: "wrap" }}>
               <span>{t._pName || "未命名项目"}</span>
               {t.dueDate && <span style={{ color: !t.done && isOverdue(t.dueDate) ? "#E03131" : "#adb5bd" }}>截止 {fmtDate(t.dueDate)}</span>}
@@ -1681,22 +1759,31 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
 
   const calTasks = useMemo(() => {
     const tasks = [];
+    const rangeStart = toDS(new Date(year, month, 1));
+    const rangeEnd = toDS(new Date(year, month + 1, 0));
     projects.forEach((p) => {
       const pIdx = projectIndexMap[p.id] ?? 0;
       const pHue = projectHueOf(p, pIdx);
       const pSat = projectSatOf(p);
       const pLit = projectLitOf(p);
       p.tasks.forEach((t, ti) => {
-        const s2 = t.startDate || t.dueDate, e2 = t.dueDate || t.startDate;
-        if (!s2 && !e2) return;
-        const start = s2 <= e2 ? s2 : e2, end = s2 <= e2 ? e2 : s2;
         const bc = resolveTaskColor(t, pHue, ti, pSat, pLit);
-        tasks.push({ ...t, _start: start, _end: end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _isRange: start !== end && t.startDate && t.dueDate });
+        if (t.recur && t.recur.type && t.recur.type !== "none") {
+          getRecurOccurrences(t.recur, rangeStart, rangeEnd).forEach(occ => {
+            const isDone = (t.recurDone || []).includes(occ.start);
+            tasks.push({ ...t, done: isDone, _start: occ.start, _end: occ.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _isRange: occ.start !== occ.end, _recurDate: occ.start, _isRecur: true });
+          });
+        } else {
+          const s2 = t.startDate || t.dueDate, e2 = t.dueDate || t.startDate;
+          if (!s2 && !e2) return;
+          const start = s2 <= e2 ? s2 : e2, end = s2 <= e2 ? e2 : s2;
+          tasks.push({ ...t, _start: start, _end: end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _isRange: start !== end && t.startDate && t.dueDate });
+        }
       });
     });
-    tasks.sort((a, b) => { const la = diffDays(a._start, a._end), lb = diffDays(b._start, b._end); if (lb !== la) return lb - la; return a._start.localeCompare(b._start); });
+    tasks.sort((a, b) => a._start.localeCompare(b._start));
     return tasks;
-  }, [projects, projectIndexMap]);
+  }, [projects, projectIndexMap, year, month]);
 
   const dayTasksMap = useMemo(() => {
     const m = {};
@@ -1754,7 +1841,7 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
           {selectedTasks.map((t) => (
             <div key={t.id} onClick={() => setDetailTask(t)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", marginBottom: 4, borderRadius: 6, cursor: "pointer", background: "#fafafa", opacity: t.done ? 0.5 : 1, transition: "background 0.1s" }} onMouseEnter={(e) => e.currentTarget.style.background = "#f1f3f5"} onMouseLeave={(e) => e.currentTarget.style.background = "#fafafa"}>
               <div style={{ width: 4, height: 28, borderRadius: 2, background: t._barColor, flexShrink: 0 }} />
-              <Checkbox checked={t.done} onChange={() => onToggleTask(t._pId, t.id)} size={16} />
+              <Checkbox checked={t.done} onChange={() => onToggleTask(t._pId, t.id, t._recurDate)} size={16} />
               <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, color: t.done ? "#adb5bd" : "#212529", textDecoration: t.done ? "line-through" : "none" }}>{t.title || "未命名任务"}</div><div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{t._pName}{t._isRange && ` · ${new Date(t._start+"T00:00:00").getMonth()+1}/${new Date(t._start+"T00:00:00").getDate()} → ${new Date(t._end+"T00:00:00").getMonth()+1}/${new Date(t._end+"T00:00:00").getDate()}`}</div></div>
               <span style={{ fontSize: 10, fontWeight: 600, color: PRIORITY_COLORS[t.priority], flexShrink: 0 }}>{PRIORITIES[t.priority]}</span>
             </div>
@@ -2241,7 +2328,11 @@ function App() {
   };
   const updateProject = (updated, deletedTask) => { setProjects(projects.map((p) => (p.id === updated.id ? updated : p))); if (deletedTask) addToTrash(deletedTask.type, deletedTask.item, deletedTask.projectId, deletedTask.projectName); };
   const deleteProject = (id) => { const p = projects.find((x) => x.id === id); if (!p) return; addToTrash("project", p); setProjects(projects.filter((x) => x.id !== id)); };
-  const toggleTaskDone = (projId, taskId) => setProjects((prev) => prev.map((p) => p.id !== projId ? p : { ...p, tasks: p.tasks.map((t) => t.id === taskId ? { ...t, done: !t.done } : t) }));
+  const toggleTaskDone = (projId, taskId, recurDate) => setProjects((prev) => prev.map((p) => p.id !== projId ? p : { ...p, tasks: p.tasks.map((t) => {
+    if (t.id !== taskId) return t;
+    if (recurDate) { const rd = t.recurDone || []; return { ...t, recurDone: rd.includes(recurDate) ? rd.filter(d => d !== recurDate) : [...rd, recurDate] }; }
+    return { ...t, done: !t.done };
+  }) }));
   const saveTaskEdit = (origProjId, newProjId, updatedTask) => {
     setProjects(prev => {
       if (origProjId === newProjId) return prev.map(p => p.id === origProjId ? { ...p, tasks: p.tasks.map(t => t.id === updatedTask.id ? updatedTask : t) } : p);
