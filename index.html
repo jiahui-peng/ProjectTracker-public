@@ -2160,11 +2160,32 @@ const PT_FREE_MSGS = [
 
 // ─── Stats View (Interactive SVG Vine Garden) ───
 function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }) {
+  const [statsTab, setStatsTab] = useState("global");
   const stats = useMemo(() => {
     let total = 0, done = 0, overdue = 0;
     projects.forEach(p => p.tasks.forEach(t => { total++; if (t.done) done++; else if (isOverdue(t.dueDate)) overdue++; }));
     return { total, done, overdue, rate: total > 0 ? Math.round((done / total) * 100) : 0 };
   }, [projects]);
+
+  // Click activity log: collect all clicks across tasks for date-based filtering
+  const allClicks = useMemo(() => {
+    const list = [];
+    projects.forEach(p => {
+      const pIdx = projectIndexMap[p.id] ?? 0;
+      const pHue = projectHueOf(p, pIdx);
+      const pSat = projectSatOf(p);
+      const pLit = projectLitOf(p);
+      const pColor = getProjectColor(pHue, pSat, pLit);
+      p.tasks.forEach(t => {
+        (t.clicks || []).forEach(c => {
+          if (c.status === "todo") return; // only "doing" or "done" actions count as activity
+          list.push({ ts: c.ts, status: c.status, recurDate: c.recurDate, taskId: t.id, taskTitle: t.title, projectName: p.name, projectColor: pColor });
+        });
+      });
+    });
+    list.sort((a, b) => b.ts - a.ts);
+    return list;
+  }, [projects, projectIndexMap]);
 
   const [waterActive, setWaterActive] = useState(false);
   const [sunActive, setSunActive] = useState(false);
@@ -2234,9 +2255,102 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
   const rainCount = 35;
   const animDur = "4.5s";
 
+  // Today/Week activity computation
+  const todayStr = toDS(new Date());
+  const isToday = (ts) => toDS(new Date(ts)) === todayStr;
+  const isThisWeek = (ts) => {
+    const d = new Date(ts); const today = new Date();
+    const dow = (today.getDay() + 6) % 7; // Mon=0
+    const monday = new Date(today); monday.setDate(today.getDate() - dow); monday.setHours(0,0,0,0);
+    const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6); sunday.setHours(23,59,59,999);
+    return d >= monday && d <= sunday;
+  };
+  const todayClicks = useMemo(() => allClicks.filter(c => isToday(c.ts)), [allClicks]);
+  const weekClicks = useMemo(() => allClicks.filter(c => isThisWeek(c.ts)), [allClicks]);
+
+  const renderActivityList = (clicks, emptyMsg) => {
+    if (clicks.length === 0) return <div style={{ textAlign: "center", padding: "32px 0", color: "#ced4da", fontSize: 13 }}>{emptyMsg}</div>;
+    const fmtT = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; };
+    return (
+      <div>
+        {clicks.map((c, i) => (
+          <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 4px", borderBottom: "1px solid #f8f9fa" }}>
+            <div style={{ width: 8, height: 8, borderRadius: "50%", background: c.projectColor, flexShrink: 0 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 13, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.taskTitle || "未命名任务"}{c.recurDate && <span style={{ fontSize: 10, color: "#adb5bd", marginLeft: 6 }}>🔁 {c.recurDate}</span>}</div>
+              <div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{c.projectName || "未命名"}</div>
+            </div>
+            <span style={{ fontSize: 10, fontWeight: 600, color: c.status === "done" ? "#2B8A3E" : "#F08C00", padding: "2px 8px", background: c.status === "done" ? "#2B8A3E15" : "#F08C0015", borderRadius: 3 }}>{c.status === "done" ? "已完成" : "完成中"}</span>
+            <span style={{ fontSize: 10, color: "#adb5bd", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{fmtT(c.ts)}</span>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  const renderWeekChart = () => {
+    const today = new Date();
+    const dow = (today.getDay() + 6) % 7;
+    const monday = new Date(today); monday.setDate(today.getDate() - dow); monday.setHours(0,0,0,0);
+    const days = []; for (let i = 0; i < 7; i++) { const d = new Date(monday); d.setDate(monday.getDate() + i); days.push(d); }
+    const buckets = days.map(d => {
+      const ds = toDS(d);
+      const dayClicks = weekClicks.filter(c => toDS(new Date(c.ts)) === ds);
+      return { date: d, dateStr: ds, clicks: dayClicks, done: dayClicks.filter(c => c.status === "done").length, doing: dayClicks.filter(c => c.status === "doing").length };
+    });
+    const max = Math.max(1, ...buckets.map(b => b.done + b.doing));
+    const labels = ["一","二","三","四","五","六","日"];
+    return (
+      <div style={{ marginBottom: 16, padding: "12px 4px", background: "#fafafa", borderRadius: 8 }}>
+        <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-around", gap: 6, height: 100, padding: "0 8px" }}>
+          {buckets.map((b, i) => {
+            const isToday = b.dateStr === todayStr;
+            const total = b.done + b.doing;
+            const heightPct = total / max;
+            return (
+              <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", height: "100%" }}>
+                <span style={{ fontSize: 9, color: "#868e96", marginBottom: 2, fontVariantNumeric: "tabular-nums" }}>{total > 0 ? total : ""}</span>
+                <div style={{ width: "70%", display: "flex", flexDirection: "column", justifyContent: "flex-end", height: "calc(100% - 14px)", borderRadius: 3, overflow: "hidden", background: "#e9ecef" }}>
+                  {b.doing > 0 && <div style={{ background: "#F08C00", height: `${(b.doing / max) * 100}%` }} />}
+                  {b.done > 0 && <div style={{ background: "#2B8A3E", height: `${(b.done / max) * 100}%` }} />}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-around", gap: 6, marginTop: 6, padding: "0 8px" }}>
+          {buckets.map((b, i) => (<div key={i} style={{ flex: 1, textAlign: "center", fontSize: 10, color: b.dateStr === todayStr ? "#343a40" : "#adb5bd", fontWeight: b.dateStr === todayStr ? 600 : 400 }}>周{labels[i]}</div>))}
+        </div>
+        <div style={{ display: "flex", justifyContent: "center", gap: 14, marginTop: 8, fontSize: 10, color: "#868e96" }}>
+          <span><span style={{ display: "inline-block", width: 8, height: 8, background: "#2B8A3E", borderRadius: 2, marginRight: 4, verticalAlign: "middle" }} />已完成</span>
+          <span><span style={{ display: "inline-block", width: 8, height: 8, background: "#F08C00", borderRadius: 2, marginRight: 4, verticalAlign: "middle" }} />完成中</span>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div ref={containerRef} style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "20px 24px", marginBottom: 16 }}>
-      <h2 style={{ fontSize: 18, fontWeight: 600, margin: "0 0 16px" }}>统计</h2>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 8 }}>
+        <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>统计</h2>
+        <div style={{ display: "flex", gap: 4 }}>
+          {[["global", "全局"], ["today", "今日"], ["week", "本周"]].map(([k, l]) => (
+            <button key={k} onClick={() => setStatsTab(k)} style={{ background: statsTab === k ? "#343a40" : "transparent", color: statsTab === k ? "#fff" : "#868e96", border: "none", borderRadius: 5, padding: "5px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>{l}</button>
+          ))}
+        </div>
+      </div>
+      {statsTab === "today" ? (
+        <div>
+          <div style={{ fontSize: 13, color: "#868e96", marginBottom: 12 }}>今天 {todayClicks.length} 个动作 · {todayClicks.filter(c => c.status === "done").length} 完成 · {todayClicks.filter(c => c.status === "doing").length} 开始</div>
+          {renderActivityList(todayClicks, "今天还没有任务进展 ✨")}
+        </div>
+      ) : statsTab === "week" ? (
+        <div>
+          <div style={{ fontSize: 13, color: "#868e96", marginBottom: 12 }}>本周 {weekClicks.length} 个动作 · {weekClicks.filter(c => c.status === "done").length} 完成 · {weekClicks.filter(c => c.status === "doing").length} 开始</div>
+          {renderWeekChart()}
+          {renderActivityList(weekClicks, "本周还没有任务进展")}
+        </div>
+      ) : (<>
       <div style={{ display: "flex", gap: 24, marginBottom: 16, flexWrap: "wrap" }}>
         {[[stats.total, "总任务", "#343a40"], [stats.done, "已完成", "#2B8A3E"], [stats.overdue, "已过期", "#E03131"], [stats.rate + "%", "完成率", "#343a40"]].map(([v, label, c], i) => (
           <div key={i} style={{ textAlign: "center" }}>
@@ -2383,6 +2497,7 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
       ) : (
         <div style={{ textAlign: "center", padding: "40px 0", color: "#ced4da", fontSize: 13 }}>还没有任务，苗圃空空的</div>
       )}
+      </>)}
     </div>
   );
 }
@@ -2515,14 +2630,17 @@ function App() {
   const deleteProject = (id) => { const p = projects.find((x) => x.id === id); if (!p) return; addToTrash("project", p); setProjects(projects.filter((x) => x.id !== id)); };
   const toggleTaskDone = (projId, taskId, recurDate) => setProjects((prev) => prev.map((p) => p.id !== projId ? p : { ...p, tasks: p.tasks.map((t) => {
     if (t.id !== taskId) return t;
+    const now = Date.now();
     if (recurDate) {
       const rd = t.recurDone || []; const rg = t.recurDoing || [];
       const cur = rd.includes(recurDate) ? "done" : rg.includes(recurDate) ? "doing" : "todo";
       const ns = nextStatus(cur);
-      return { ...t, recurDone: ns === "done" ? [...rd.filter(d => d !== recurDate), recurDate] : rd.filter(d => d !== recurDate), recurDoing: ns === "doing" ? [...rg.filter(d => d !== recurDate), recurDate] : rg.filter(d => d !== recurDate) };
+      const clicks = [...(t.clicks || []), { ts: now, status: ns, recurDate }];
+      return { ...t, recurDone: ns === "done" ? [...rd.filter(d => d !== recurDate), recurDate] : rd.filter(d => d !== recurDate), recurDoing: ns === "doing" ? [...rg.filter(d => d !== recurDate), recurDate] : rg.filter(d => d !== recurDate), clicks };
     }
     const ns = nextStatus(taskStatus(t));
-    return { ...t, status: ns, done: ns === "done" };
+    const clicks = [...(t.clicks || []), { ts: now, status: ns }];
+    return { ...t, status: ns, done: ns === "done", clicks };
   }) }));
   const saveTaskEdit = (origProjId, newProjId, updatedTask) => {
     setProjects(prev => {
