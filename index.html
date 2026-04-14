@@ -2160,7 +2160,7 @@ const PT_FREE_MSGS = [
 
 // ─── Stats View (Interactive SVG Vine Garden) ───
 function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }) {
-  const [statsTab, setStatsTab] = useState("global");
+  const [statsTab, setStatsTab] = useState("today");
   const stats = useMemo(() => {
     let total = 0, done = 0, overdue = 0;
     projects.forEach(p => p.tasks.forEach(t => { total++; if (t.done) done++; else if (isOverdue(t.dueDate)) overdue++; }));
@@ -2334,7 +2334,7 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 8 }}>
         <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>统计</h2>
         <div style={{ display: "flex", gap: 4 }}>
-          {[["global", "全局"], ["today", "今日"], ["week", "本周"]].map(([k, l]) => (
+          {[["today", "今日"], ["week", "本周"], ["global", "全局"]].map(([k, l]) => (
             <button key={k} onClick={() => setStatsTab(k)} style={{ background: statsTab === k ? "#343a40" : "transparent", color: statsTab === k ? "#fff" : "#868e96", border: "none", borderRadius: 5, padding: "5px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>{l}</button>
           ))}
         </div>
