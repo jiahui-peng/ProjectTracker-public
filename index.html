@@ -75,7 +75,7 @@
 
   /* ─── Settings modal ─── */
   #pt-modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.4); backdrop-filter: blur(4px); z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 20px; }
-  #pt-modal { background: #fff; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.2); max-width: 480px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 28px 32px; font-size: 14px; color: #1a1a1a; }
+  #pt-modal { background: #fff; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.2); max-width: 480px; width: 100%; max-height: 90vh; max-height: min(90dvh, calc(100% - 2px)); overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 28px 32px; font-size: 14px; color: #1a1a1a; }
   #pt-modal h2 { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
   #pt-modal h3 { font-size: 14px; font-weight: 600; margin-top: 18px; margin-bottom: 8px; color: #495057; }
   #pt-modal p { color: #495057; line-height: 1.5; margin-bottom: 10px; }
@@ -159,11 +159,23 @@
   html[data-theme="dark"] body img,
   html[data-theme="dark"] body video,
   html[data-theme="dark"] body .pt-no-invert { filter: invert(1) hue-rotate(180deg); }
+  html[data-theme="dark"] body input[type="date"],
+  html[data-theme="dark"] body input[type="time"],
+  html[data-theme="dark"] body input[type="datetime-local"] {
+    filter: invert(1) hue-rotate(180deg);
+    background: #2c2f33 !important;
+    color: #dcdcdc !important;
+    border-color: #3e4247 !important;
+    color-scheme: dark;
+  }
 
   /* ─── Mobile (portrait) ─── */
   @media (max-width: 600px) {
     #pt-auth-bar { top: calc(18px + env(safe-area-inset-top, 0px)); right: 10px; }
     #pt-auth-bar button { width: 26px; height: 26px; font-size: 11px; border-radius: 6px; }
+    #pt-modal-bg { padding: calc(14px + env(safe-area-inset-top, 0px)) 12px calc(14px + env(safe-area-inset-bottom, 0px)); }
+    #pt-modal { padding: 22px 18px; border-radius: 14px; }
+    #pt-modal.pt-modal-wide { max-width: 100%; }
     .pt-app-header { flex-direction: column !important; align-items: stretch !important; gap: 12px !important; }
     .pt-app-header-right { width: 100% !important; }
     .pt-app-tabs { flex: 1; }
@@ -638,18 +650,69 @@ function ptRenderDevicesList(devices) {
   }).join("");
 }
 
+function ptGetViewportBox() {
+  const vv = window.visualViewport;
+  return {
+    top: vv && typeof vv.pageTop === "number" ? vv.pageTop : window.scrollY,
+    left: vv && typeof vv.pageLeft === "number" ? vv.pageLeft : window.scrollX,
+    width: vv && typeof vv.width === "number" ? vv.width : window.innerWidth,
+    height: vv && typeof vv.height === "number" ? vv.height : window.innerHeight,
+  };
+}
+
+function ptPinModalToViewport(bg) {
+  let raf = 0;
+  const apply = () => {
+    raf = 0;
+    const box = ptGetViewportBox();
+    bg.style.position = "absolute";
+    bg.style.inset = "auto";
+    bg.style.top = box.top + "px";
+    bg.style.left = box.left + "px";
+    bg.style.width = box.width + "px";
+    bg.style.height = box.height + "px";
+  };
+  const queueApply = () => {
+    if (raf) return;
+    raf = requestAnimationFrame(apply);
+  };
+  apply();
+  window.addEventListener("scroll", queueApply, { passive: true });
+  window.addEventListener("resize", queueApply);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("scroll", queueApply);
+    window.visualViewport.addEventListener("resize", queueApply);
+  }
+  bg.__ptCleanup = () => {
+    if (raf) cancelAnimationFrame(raf);
+    window.removeEventListener("scroll", queueApply);
+    window.removeEventListener("resize", queueApply);
+    if (window.visualViewport) {
+      window.visualViewport.removeEventListener("scroll", queueApply);
+      window.visualViewport.removeEventListener("resize", queueApply);
+    }
+  };
+}
+
+window.__ptCloseModal = function() {
+  const bg = document.getElementById("pt-modal-bg");
+  if (!bg) return;
+  if (typeof bg.__ptCleanup === "function") bg.__ptCleanup();
+  bg.remove();
+};
+
 window.__ptOpenDevices = async function() {
-  if (document.getElementById("pt-modal-bg")) document.getElementById("pt-modal-bg").remove();
+  window.__ptCloseModal();
   if (!ptHasToken()) {
     alert("请先在设置 ⚙ 里配置 token");
     return;
   }
   const bg = document.createElement("div");
   bg.id = "pt-modal-bg";
-  bg.onclick = (e) => { if (e.target === bg) bg.remove(); };
+  bg.onclick = (e) => { if (e.target === bg) window.__ptCloseModal(); };
   bg.innerHTML =
     '<div id="pt-modal-card-wrap"><div id="pt-modal" class="pt-modal-wide">' +
-      '<button class="pt-close-x" onclick="document.getElementById(\'pt-modal-bg\').remove()" aria-label="关闭">×</button>' +
+      '<button class="pt-close-x" onclick="window.__ptCloseModal()" aria-label="关闭">×</button>' +
       '<h2>设备列表</h2>' +
       '<p>所有用同一个 token 同步过数据的设备。</p>' +
       '<p style="font-size:12px;color:#868e96;margin-top:2px"><strong>登录</strong> = 打开网页（含没改任何东西的查看）；<strong>编辑</strong> = 实际修改了数据。</p>' +
@@ -661,11 +724,14 @@ window.__ptOpenDevices = async function() {
       '<p style="font-size:11px;color:#868e96;margin-top:14px;">注意：「移除」只是从列表里删掉这一行，并不能真的把设备踢下线。如果想真正禁止某台设备访问，请到 GitHub Settings 里 revoke 当前 token 并生成新的，然后在保留的设备上重新粘贴新 token。</p>' +
     '</div></div>';
   document.body.appendChild(bg);
+  ptPinModalToViewport(bg);
   try {
     const data = await ptReadDevices();
-    document.getElementById("pt-devices-list").innerHTML = ptRenderDevicesList(data.devices || []);
+    const list = document.getElementById("pt-devices-list");
+    if (list) list.innerHTML = ptRenderDevicesList(data.devices || []);
   } catch (e) {
-    document.getElementById("pt-devices-list").innerHTML = '<div class="pt-device-empty" style="color:#E03131;">加载失败：' + ptEscape(e.message || String(e)) + '</div>';
+    const list = document.getElementById("pt-devices-list");
+    if (list) list.innerHTML = '<div class="pt-device-empty" style="color:#E03131;">加载失败：' + ptEscape(e.message || String(e)) + '</div>';
   }
 };
 
@@ -720,10 +786,10 @@ window.__ptOpenSettings = function() {
   if (document.getElementById("pt-modal-bg")) return;
   const bg = document.createElement("div");
   bg.id = "pt-modal-bg";
-  bg.onclick = (e) => { if (e.target === bg) bg.remove(); };
+  bg.onclick = (e) => { if (e.target === bg) window.__ptCloseModal(); };
   bg.innerHTML =
     '<div id="pt-modal-card-wrap"><div id="pt-modal">' +
-      '<button class="pt-close-x" onclick="document.getElementById(\'pt-modal-bg\').remove()" aria-label="关闭">×</button>' +
+      '<button class="pt-close-x" onclick="window.__ptCloseModal()" aria-label="关闭">×</button>' +
       '<h2>云同步设置</h2>' +
       '<p>把你的数据通过 GitHub API 自动同步到 <code>' + PT_REPO + '</code> 的 <code>' + PT_DATA_BRANCH + '</code> 分支，让多台设备看到同一份最新数据。</p>' +
       '<h3>1. 创建一个 GitHub Personal Access Token</h3>' +
@@ -745,6 +811,7 @@ window.__ptOpenSettings = function() {
       '<div class="pt-status-row"><span id="pt-sync-status-line">' + ptSyncStatusText() + '</span></div>' +
     '</div></div>';
   document.body.appendChild(bg);
+  ptPinModalToViewport(bg);
   // Don't pre-fill the field; user can clear and re-enter if needed
 };
 
