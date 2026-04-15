@@ -927,8 +927,10 @@ function ptAddAuthBar() {
   bar.id = "pt-auth-bar";
   bar.innerHTML =
     '<div id="pt-sync-dot" title="' + ptSyncStatusText() + '"></div>' +
+    '<button onclick="location.reload()" title="强制刷新" aria-label="强制刷新">🔄</button>' +
+    '<button onclick="window.__ptOpenAppSettings && window.__ptOpenAppSettings()" title="应用设置" aria-label="应用设置">⚙</button>' +
     '<button onclick="window.__ptOpenDevices()" title="设备列表" aria-label="设备列表">🖥</button>' +
-    '<button onclick="window.__ptOpenSettings()" title="云同步设置" aria-label="云同步设置">⚙</button>' +
+    '<button onclick="window.__ptOpenSettings()" title="云同步设置" aria-label="云同步设置">☁</button>' +
     '<button onclick="window.__ptChangePassword()" title="修改密码" aria-label="修改密码">🔑</button>' +
     '<button onclick="window.__ptLogout()" title="退出登录" aria-label="退出登录">⏻</button>';
   document.body.appendChild(bar);
@@ -2386,7 +2388,6 @@ const PT_FREE_MSGS = [
 
 // ─── Stats View (Interactive SVG Vine Garden) ───
 function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }) {
-  const [refreshTick, setRefreshTick] = useState(0);
   const [statsTab, setStatsTab] = useState("today");
   const [dayDate, setDayDate] = useState(toDS(new Date()));
   const [weekDate, setWeekDate] = useState(toDS(new Date()));
@@ -2556,7 +2557,7 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
     out.sort((a, b) => b.ts - a.ts);
     return out;
   };
-  const dayDiffs = useMemo(() => collectDayDiffs(dayDate), [projects, projectIndexMap, dayDate, refreshTick]);
+  const dayDiffs = useMemo(() => collectDayDiffs(dayDate), [projects, projectIndexMap, dayDate]);
   const weekDiffs = useMemo(() => {
     if (!weekDate) return [];
     const { monday, sunday } = weekRangeOf(new Date(weekDate + "T00:00:00"));
@@ -2568,7 +2569,7 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
     }
     out.sort((a, b) => b.ts - a.ts);
     return out.filter(c => c.dateStr >= toDS(monday) && c.dateStr <= toDS(sunday));
-  }, [projects, projectIndexMap, weekDate, refreshTick]);
+  }, [projects, projectIndexMap, weekDate]);
 
   const renderActivityList = (clicks, emptyMsg) => {
     if (clicks.length === 0) return <div style={{ textAlign: "center", padding: "32px 0", color: "#ced4da", fontSize: 13 }}>{emptyMsg}</div>;
@@ -2647,7 +2648,6 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
             <input type="date" value={dayDate} onChange={e => setDayDate(e.target.value || todayStr)} max={todayStr} style={{ border: "1px solid #e9ecef", borderRadius: 6, padding: "5px 10px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057" }} />
             <button onClick={() => { const d = new Date(dayDate + "T00:00:00"); d.setDate(d.getDate() + 1); const ns = toDS(d); if (ns <= todayStr) setDayDate(ns); }} title="后一天" style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 5, padding: "4px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center", fontFamily: "inherit" }}><ChevronRight size={12} /></button>
             {dayDate !== todayStr && <button onClick={() => setDayDate(todayStr)} style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 5, padding: "4px 10px", fontSize: 11, color: "#495057", cursor: "pointer", fontFamily: "inherit" }}>今天</button>}
-            {dayDate === todayStr && <button onClick={() => setRefreshTick(n => n + 1)} title="重新比对当前状态和今日起点" style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 5, padding: "4px 10px", fontSize: 11, color: "#495057", cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 4 }}><RotateCcw size={12} /> 刷新</button>}
           </div>
           <>
             <div style={{ fontSize: 13, color: "#868e96", marginBottom: 12 }}>{dayDate === todayStr ? "今天" : dayDate} · {dayDiffs.length} 项变化 · {dayDiffs.filter(d => d.status === "done").length} 完成 · {dayDiffs.filter(d => d.status === "doing").length} 开始{dayDiffs.filter(d => d.status === "failed").length > 0 && ` · ${dayDiffs.filter(d => d.status === "failed").length} 失败`}</div>
@@ -3082,6 +3082,8 @@ function App() {
     if (statusMeta) statusMeta.setAttribute("content", dark ? "black-translucent" : "default");
   }, [settings.theme]);
 
+  useEffect(() => { window.__ptOpenAppSettings = () => setSettingsOpen(true); return () => { delete window.__ptOpenAppSettings; }; }, []);
+
   // Note: today's baseline is derived from clicks history (last click before midnight),
   // not a one-shot snapshot. This is correct across app restarts / tab open over midnight.
 
@@ -3230,7 +3232,6 @@ function App() {
         <div><h1 style={{ fontSize: 28, fontWeight: 700, margin: 0, letterSpacing: -0.5 }}>嘟嘟の苗圃</h1><p className="pt-subtitle" style={{ fontSize: 13, color: "#868e96", margin: "6px 0 0" }}>{projects.length} 个项目 · {totalDone}/{totalAll} 任务完成</p></div>
         <div className="pt-app-header-right" style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <button onClick={() => setSettings(s => ({ ...s, theme: s.theme === "dark" ? "light" : "dark" }))} title={settings.theme === "dark" ? "切换到白天" : "切换到黑夜"} style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 6, padding: "5px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center" }}>{settings.theme === "dark" ? <SunIcon size={16} /> : <MoonIcon size={16} />}</button>
-          <button onClick={() => setSettingsOpen(true)} style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 6, padding: "5px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center" }}><GearIcon size={16} /></button>
           <div className="pt-app-tabs" style={{ display: "flex", background: "#f1f3f5", borderRadius: 6, padding: 2 }}>
             {viewTabs.map(([k, ic, label]) => (
               <button key={k} onClick={() => { swipeDirRef.current = null; setView(k); }} style={{ background: view === k ? "#fff" : "transparent", border: "none", borderRadius: 4, padding: "5px 8px", cursor: "pointer", display: "flex", alignItems: "center", gap: 3, fontSize: 11, color: view === k ? "#343a40" : "#868e96", fontWeight: view === k ? 600 : 400, boxShadow: view === k ? "0 1px 3px rgba(0,0,0,0.08)" : "none", transition: "all 0.15s", fontFamily: "inherit" }}>{ic} {label}</button>
