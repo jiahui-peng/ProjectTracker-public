@@ -43,10 +43,11 @@
   .task-insert-after { box-shadow: 0 2px 0 0 #868e96 !important; }
   .dragging { opacity: 0.4; }
   .task-drag-over { background: #f0f0f0 !important; }
-  @keyframes pt-view-from-right { from { transform: translateX(36px); opacity: 0.2; } to { transform: translateX(0); opacity: 1; } }
-  @keyframes pt-view-from-left  { from { transform: translateX(-36px); opacity: 0.2; } to { transform: translateX(0); opacity: 1; } }
-  .pt-view[data-enter="fromRight"] { animation: pt-view-from-right 0.22s ease-out; }
-  .pt-view[data-enter="fromLeft"]  { animation: pt-view-from-left  0.22s ease-out; }
+  @keyframes pt-view-from-right { from { transform: translateX(100%); opacity: 0.15; } to { transform: translateX(0); opacity: 1; } }
+  @keyframes pt-view-from-left  { from { transform: translateX(-100%); opacity: 0.15; } to { transform: translateX(0); opacity: 1; } }
+  .pt-view { overflow: hidden; }
+  .pt-view[data-enter="fromRight"] { animation: pt-view-from-right 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .pt-view[data-enter="fromLeft"]  { animation: pt-view-from-left  0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
   @media (max-width: 600px) { .pt-focus-note { width: 100% !important; min-width: 0 !important; } }
 
   /* ─── Password Gate ─── */
