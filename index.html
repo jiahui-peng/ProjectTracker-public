@@ -2903,6 +2903,48 @@ function App() {
   };
   const handleProjDragEnd = () => { dragProjIdxRef.current = null; setDragProjIdx(null); clearDragClasses(); };
 
+  // Single-finger horizontal swipe switches top-level view (mobile only).
+  useEffect(() => {
+    const wrap = document.querySelector(".pt-app-wrap");
+    if (!wrap) return;
+    const order = ["focus", "collections", "tasks", "list", "stats"];
+    let startX = 0, startY = 0, tracking = false;
+    const isBlocked = (el) => {
+      if (!el) return false;
+      if (el.closest && el.closest("input, textarea, select, [contenteditable='true']")) return true;
+      for (let cur = el; cur && cur !== document.body; cur = cur.parentElement) {
+        if (getComputedStyle(cur).position === "fixed") return true;
+      }
+      return false;
+    };
+    const onStart = (e) => {
+      if (!e.touches || e.touches.length !== 1) { tracking = false; return; }
+      if (isBlocked(e.target)) { tracking = false; return; }
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      tracking = true;
+    };
+    const onEnd = (e) => {
+      if (!tracking) return;
+      tracking = false;
+      const t = e.changedTouches && e.changedTouches[0];
+      if (!t) return;
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+      if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      const idx = order.indexOf(view);
+      if (idx < 0) return;
+      if (dx < 0 && idx < order.length - 1) setView(order[idx + 1]);
+      else if (dx > 0 && idx > 0) setView(order[idx - 1]);
+    };
+    wrap.addEventListener("touchstart", onStart, { passive: true });
+    wrap.addEventListener("touchend", onEnd, { passive: true });
+    return () => {
+      wrap.removeEventListener("touchstart", onStart);
+      wrap.removeEventListener("touchend", onEnd);
+    };
+  }, [view]);
+
   if (loading) return <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", fontFamily: "'DM Sans', 'Noto Sans SC', sans-serif", color: "#868e96" }}>加载中…</div>;
 
   const viewTabs = [
