@@ -2502,10 +2502,12 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
           if (isToday) {
             let latestToday = 0;
             clicks.forEach(c => { if (c.ts >= startTs && c.ts < endTs && (c.recurDate || "") === bucketKey && c.ts > latestToday) latestToday = c.ts; });
-            afterTs = latestToday;
+            // Keep today diffs anchored inside today so week aggregation can bucket
+            // by the diff day even when the current state was recovered heuristically.
+            afterTs = latestToday || Math.min(Date.now(), endTs - 1);
           }
           if (after !== before) {
-            out.push({ ts: afterTs, before, status: after, taskTitle: title, parentTitle, projectName: p.name, projectColor: pColor, recurDate: bucketKey || null });
+            out.push({ ts: afterTs, dateStr, before, status: after, taskTitle: title, parentTitle, projectName: p.name, projectColor: pColor, recurDate: bucketKey || null });
           }
         });
       };
@@ -2529,10 +2531,7 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
       out.push(...collectDayDiffs(toDS(d)));
     }
     out.sort((a, b) => b.ts - a.ts);
-    return out.filter(c => {
-      const d = new Date(c.ts);
-      return d >= monday && d <= sunday;
-    });
+    return out.filter(c => c.dateStr >= toDS(monday) && c.dateStr <= toDS(sunday));
   }, [projects, projectIndexMap, weekDate, refreshTick]);
 
   const renderActivityList = (clicks, emptyMsg) => {
@@ -2561,7 +2560,7 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
     const days = []; for (let i = 0; i < 7; i++) { const d = new Date(monday); d.setDate(monday.getDate() + i); days.push(d); }
     const buckets = days.map(d => {
       const ds = toDS(d);
-      const dayClicks = clicks.filter(c => toDS(new Date(c.ts)) === ds);
+      const dayClicks = clicks.filter(c => (c.dateStr || toDS(new Date(c.ts))) === ds);
       return { date: d, dateStr: ds, clicks: dayClicks, done: dayClicks.filter(c => c.status === "done").length, doing: dayClicks.filter(c => c.status === "doing").length, failed: dayClicks.filter(c => c.status === "failed").length };
     });
     const max = Math.max(1, ...buckets.map(b => b.done + b.doing + b.failed));
