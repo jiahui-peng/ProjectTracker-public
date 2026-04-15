@@ -2449,9 +2449,10 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
   };
   const effectiveStatus = (item, recurDate) => {
     if (recurDate) {
+      // Mirror the order used in toggleTaskDone: done > doing > failed > todo.
       if ((item.recurDone || []).includes(recurDate)) return "done";
-      if ((item.recurFailed || []).includes(recurDate)) return "failed";
       if ((item.recurDoing || []).includes(recurDate)) return "doing";
+      if ((item.recurFailed || []).includes(recurDate)) return "failed";
       return "todo";
     }
     return taskStatus(item);
