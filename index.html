@@ -977,7 +977,7 @@ function getRecurOccurrences(recur, rangeStart, rangeEnd) {
   return occ;
 }
 const emptySubtask = () => ({ id: uid(), title: "", done: false, status: "todo", priority: "medium", startDate: "", dueDate: "", tags: [], color: "", note: "", recur: null, recurDone: [], recurDoing: [] });
-const emptyCollection = () => ({ id: uid(), title: "", items: [], createdAt: Date.now() });
+const emptyCollection = () => ({ id: uid(), title: "", items: [], createdAt: Date.now(), colorIdx: 0 });
 const emptyCollectionItem = () => ({ id: uid(), title: "", link: "", note: "", createdAt: Date.now() });
 
 // ─── Default Settings ───
@@ -2564,8 +2564,8 @@ function RecycleBin({ trash, onRestore, onPermDelete, onClear }) {
         <div style={{ flex: 1, overflow: "auto", padding: "8px 20px 16px" }}>
           {trash.length === 0 ? (<div style={{ textAlign: "center", padding: "40px 0", color: "#ced4da" }}><TrashBin size={32} stroke="#dee2e6" /><p style={{ fontSize: 13, marginTop: 8 }}>回收站是空的</p></div>) : trash.map((item) => (
             <div key={item._trashId} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderBottom: "1px solid #f8f9fa" }}>
-              <div style={{ width: 6, height: 6, borderRadius: "50%", flexShrink: 0, background: item.type === "project" ? "#343a40" : item.type === "focusNote" ? "#F08C00" : item.type === "subtask" ? "#868e96" : PRIORITY_COLORS[item.item.priority] || "#868e96" }} />
-              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.type === "project" ? (item.item.name || "未命名项目") : item.type === "focusNote" ? (item.item.content?.slice(0, 40) || "便利贴") : (item.item.title || "未命名任务")}</div><div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{item.type === "project" ? `项目 · ${(item.item.tasks||[]).length} 个任务` : item.type === "focusNote" ? "便利贴" : item.type === "subtask" ? `子任务 · 来自「${item.projectName || ""}」` : `任务 · 来自「${item.projectName || ""}」`} · 删除于 {fmtTime(item.deletedAt)}</div></div>
+              <div style={{ width: 6, height: 6, borderRadius: "50%", flexShrink: 0, background: item.type === "project" ? "#343a40" : item.type === "focusNote" ? "#F08C00" : item.type === "collection" ? "#1c7ed6" : item.type === "subtask" ? "#868e96" : PRIORITY_COLORS[item.item.priority] || "#868e96" }} />
+              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.type === "project" ? (item.item.name || "未命名项目") : item.type === "focusNote" ? (item.item.content?.slice(0, 40) || "便利贴") : item.type === "collection" ? (item.item.title || "未命名收集框") : (item.item.title || "未命名任务")}</div><div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{item.type === "project" ? `项目 · ${(item.item.tasks||[]).length} 个任务` : item.type === "focusNote" ? "便利贴" : item.type === "collection" ? `收集框 · ${(item.item.items||[]).length} 个条目` : item.type === "subtask" ? `子任务 · 来自「${item.projectName || ""}」` : `任务 · 来自「${item.projectName || ""}」`} · 删除于 {fmtTime(item.deletedAt)}</div></div>
               <button onClick={() => onRestore(item._trashId)} style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 4, padding: "4px 10px", cursor: "pointer", display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#495057", fontFamily: "inherit" }}><RotateCcw size={12} /> 恢复</button>
               <button onClick={() => { if (confirm("永久删除？")) onPermDelete(item._trashId); }} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><XIcon size={14} /></button>
             </div>
@@ -2637,19 +2637,26 @@ function CollectionBox({ box, onChange, onDelete }) {
   const deleteItem = (id) => onChange({ ...box, items: items.filter(it => it.id !== id) });
   const fmtDate = (ts) => { const d = new Date(ts); return `${d.getMonth()+1}/${d.getDate()}`; };
 
+  const bg = FOCUS_COLORS[(box.colorIdx || 0) % FOCUS_COLORS.length];
   return (
-    <div style={{ background: "#fff", border: "1px solid #e9ecef", borderRadius: 10, padding: "16px 20px", marginBottom: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+    <div style={{ background: bg, border: "1px solid rgba(0,0,0,0.06)", borderRadius: 10, padding: "16px 20px", marginBottom: 12, boxShadow: "0 2px 8px rgba(0,0,0,0.04)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
         <input value={box.title} onChange={e => onChange({ ...box, title: e.target.value })} placeholder="收集框标题…" style={{ flex: 1, border: "none", outline: "none", fontSize: 16, fontWeight: 600, color: "#212529", background: "transparent", fontFamily: "inherit" }} />
-        <span style={{ fontSize: 11, color: "#adb5bd" }}>{items.length}</span>
-        <button onClick={onDelete} title="删除收集框" style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2, display: "flex" }} onMouseEnter={e => e.currentTarget.style.color = "#E03131"} onMouseLeave={e => e.currentTarget.style.color = "#ced4da"}><Trash size={14} /></button>
+        <span style={{ fontSize: 11, color: "#868e96" }}>{items.length}</span>
+        <button onClick={onDelete} title="删除收集框" style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(0,0,0,0.25)", padding: 2, display: "flex" }} onMouseEnter={e => e.currentTarget.style.color = "#E03131"} onMouseLeave={e => e.currentTarget.style.color = "rgba(0,0,0,0.25)"}><Trash size={14} /></button>
+      </div>
+      <div style={{ display: "flex", gap: 4, marginBottom: 12 }}>
+        {FOCUS_COLORS.map((c, i) => {
+          const selected = (box.colorIdx || 0) === i;
+          return <button key={i} onClick={() => onChange({ ...box, colorIdx: i })} title="底色" style={{ width: 14, height: 14, borderRadius: "50%", background: c, border: selected ? "2px solid #495057" : "1px solid rgba(0,0,0,0.1)", padding: 0, cursor: "pointer" }} />;
+        })}
       </div>
       {items.length === 0 && !adding && <div style={{ fontSize: 12, color: "#ced4da", padding: "8px 0" }}>暂无条目</div>}
       {items.map(it => {
         const isEdit = editingItem === it.id;
         const isOpen = expanded[it.id];
         return (
-          <div key={it.id} style={{ padding: "8px 0", borderTop: "1px solid #f1f3f5" }}>
+          <div key={it.id} style={{ padding: "8px 0", borderTop: "1px solid rgba(0,0,0,0.06)" }}>
             {isEdit ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <input value={it.title} onChange={e => updateItem(it.id, { title: e.target.value })} placeholder="标题" style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "4px 8px", fontSize: 13, outline: "none", fontFamily: "inherit" }} />
@@ -2687,7 +2694,7 @@ function CollectionBox({ box, onChange, onDelete }) {
         );
       })}
       {adding ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10, padding: "10px", background: "#f8f9fa", borderRadius: 6 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10, padding: "10px", background: "rgba(255,255,255,0.5)", borderRadius: 6 }}>
           <input autoFocus value={newTitle} onChange={e => setNewTitle(e.target.value)} placeholder="标题" style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "6px 10px", fontSize: 13, outline: "none", fontFamily: "inherit" }} />
           <input value={newLink} onChange={e => setNewLink(e.target.value)} placeholder="链接 (https://…)" style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "6px 10px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057" }} />
           <textarea value={newNote} onChange={e => setNewNote(e.target.value)} placeholder="备注…" rows={2} style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "6px 10px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057", resize: "vertical" }} />
@@ -2703,14 +2710,14 @@ function CollectionBox({ box, onChange, onDelete }) {
   );
 }
 
-function CollectionsView({ collections, onChange }) {
+function CollectionsView({ collections, onChange, onTrashCollection }) {
   const updateBox = (id, next) => onChange(collections.map(b => b.id === id ? next : b));
   const deleteBox = (id) => {
     const b = collections.find(x => x.id === id);
-    if (b && (b.items || []).length > 0 && !confirm(`删除 "${b.title || '未命名'}" 及其 ${b.items.length} 个条目？`)) return;
-    onChange(collections.filter(b => b.id !== id));
+    if (!b) return;
+    onTrashCollection(b);
   };
-  const addBox = () => onChange([...collections, emptyCollection()]);
+  const addBox = () => onChange([...collections, { ...emptyCollection(), colorIdx: collections.length % FOCUS_COLORS.length }]);
   return (
     <div>
       {collections.length === 0 && <div style={{ textAlign: "center", padding: "40px 0", color: "#adb5bd" }}><p style={{ fontSize: 14, margin: 0 }}>还没有收集框</p><p style={{ fontSize: 12, marginTop: 4 }}>点击下方按钮创建</p></div>}
@@ -2810,6 +2817,7 @@ function App() {
     const item = trash.find((t) => t._trashId === trashId); if (!item) return;
     if (item.type === "project") setProjects((prev) => [...prev, item.item]);
     else if (item.type === "focusNote") setFocusNotes((prev) => [item.item, ...prev]);
+    else if (item.type === "collection") setCollections((prev) => [...prev, item.item]);
     else if (item.type === "subtask") setProjects((prev) => prev.map(p => p.id === item.projectId ? { ...p, tasks: p.tasks.map(t => t.id === item.parentTaskId ? { ...t, subtasks: [...(t.subtasks || []), item.item] } : t) } : p));
     else setProjects((prev) => { const proj = prev.find((p) => p.id === item.projectId); if (proj) return prev.map((p) => p.id === item.projectId ? { ...p, tasks: [...p.tasks, item.item] } : p); return [...prev, { id: item.projectId || uid(), name: item.projectName || "已恢复项目", tasks: [item.item], createdAt: Date.now() }]; });
     setTrash((prev) => prev.filter((t) => t._trashId !== trashId));
@@ -2874,7 +2882,7 @@ function App() {
       {view === "focus" ? (
         <FocusView focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} focusNotes={focusNotes} onFocusNotesChange={setFocusNotes} onTrashNote={(note) => { addToTrash("focusNote", note); setFocusNotes(prev => prev.filter(n => n.id !== note.id)); }} />
       ) : view === "collections" ? (
-        <CollectionsView collections={collections} onChange={setCollections} />
+        <CollectionsView collections={collections} onChange={setCollections} onTrashCollection={(box) => { addToTrash("collection", box); setCollections(prev => prev.filter(b => b.id !== box.id)); }} />
       ) : view === "tasks" ? (
         <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} taskSortBy={taskSortBy} onSaveSortBy={(m, sb) => setTaskSortBy(prev => ({ ...prev, [m]: sb }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||40}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onTrashSubtask={trashSubtask} />
       ) : view === "list" ? (<>
