@@ -161,45 +161,25 @@
   html[data-theme="dark"] body img,
   html[data-theme="dark"] body video,
   html[data-theme="dark"] body .pt-no-invert { filter: invert(1) hue-rotate(180deg); }
-  html[data-theme="dark"] body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="hidden"]),
+  /* In dark mode, let body's invert filter handle colors; force input bg to
+     transparent so inputs show their parent's background (theme bg, or the
+     collection box's sticky-note color) instead of a solid plate. */
+  html[data-theme="dark"] body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="hidden"]):not([type="date"]):not([type="time"]):not([type="datetime-local"]),
   html[data-theme="dark"] body textarea,
   html[data-theme="dark"] body select,
   html[data-theme="dark"] body [contenteditable]:not([contenteditable="false"]) {
+    background: transparent !important;
+  }
+  /* Native date/time pickers on iOS bypass the body filter, so they still need
+     an explicit dark surface + counter-invert. */
+  html[data-theme="dark"] body input[type="date"],
+  html[data-theme="dark"] body input[type="time"],
+  html[data-theme="dark"] body input[type="datetime-local"] {
     filter: invert(1) hue-rotate(180deg);
     background: #2c2f33 !important;
-    color: #e8eaed !important;
-    -webkit-text-fill-color: #e8eaed !important;
-    caret-color: #f8f9fa !important;
-    border: 1px solid #3e4247 !important;
+    color: #dcdcdc !important;
     border-color: #3e4247 !important;
-    box-shadow: none !important;
-    color-scheme: dark !important;
-  }
-  html[data-theme="dark"] body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="hidden"])::placeholder,
-  html[data-theme="dark"] body textarea::placeholder,
-  html[data-theme="dark"] body [contenteditable]:not([contenteditable="false"])::placeholder {
-    color: #a7adb4 !important;
-    -webkit-text-fill-color: #a7adb4 !important;
-    opacity: 1 !important;
-  }
-  html[data-theme="dark"] body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="hidden"]):focus,
-  html[data-theme="dark"] body textarea:focus,
-  html[data-theme="dark"] body select:focus,
-  html[data-theme="dark"] body [contenteditable]:not([contenteditable="false"]):focus {
-    border-color: #7ea7ff !important;
-    box-shadow: 0 0 0 2px rgba(126, 167, 255, 0.22) !important;
-    outline: none !important;
-  }
-  html[data-theme="dark"] body select option,
-  html[data-theme="dark"] body select optgroup {
-    background: #23262a !important;
-    color: #e8eaed !important;
-  }
-  html[data-theme="dark"] body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="hidden"]):-webkit-autofill,
-  html[data-theme="dark"] body textarea:-webkit-autofill {
-    filter: invert(1) hue-rotate(180deg);
-    -webkit-text-fill-color: #e8eaed !important;
-    box-shadow: 0 0 0 1000px #2c2f33 inset !important;
+    color-scheme: dark;
   }
 
   /* ─── Mobile (portrait) ─── */
