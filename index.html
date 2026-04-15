@@ -99,6 +99,8 @@
   #pt-modal.pt-modal-wide { max-width: 720px; }
 
   /* ─── Devices panel ─── */
+  #pt-devices-list { max-height: min(55vh, 520px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-right: 4px; margin-top: 6px; }
+  @media (max-width: 600px) { #pt-devices-list { max-height: min(45vh, 340px); } }
   .pt-device-card { border: 1px solid #e9ecef; border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; background: #fff; }
   .pt-device-card.pt-self { border-color: #1a1a1a; background: #f8f9fa; }
   .pt-device-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -610,7 +612,8 @@ function ptEscape(s) {
 }
 
 function ptRenderDevicesList(devices) {
-  if (!devices || !devices.length) {
+  devices = (devices || []).filter(d => !d.removed);
+  if (!devices.length) {
     return '<div class="pt-device-empty">还没有设备记录。这台设备会在下次打开时自动登记。</div>';
   }
   const myId = ptGetDeviceId();
@@ -660,6 +663,23 @@ function ptGetViewportBox() {
   };
 }
 
+function ptLockBodyScroll() {
+  if (document.body.dataset.ptLocked === "1") return;
+  document.body.dataset.ptPrevOverflow = document.body.style.overflow || "";
+  document.body.dataset.ptPrevTouch = document.body.style.touchAction || "";
+  document.body.style.overflow = "hidden";
+  document.body.style.touchAction = "none";
+  document.body.dataset.ptLocked = "1";
+}
+function ptUnlockBodyScroll() {
+  if (document.body.dataset.ptLocked !== "1") return;
+  document.body.style.overflow = document.body.dataset.ptPrevOverflow || "";
+  document.body.style.touchAction = document.body.dataset.ptPrevTouch || "";
+  delete document.body.dataset.ptLocked;
+  delete document.body.dataset.ptPrevOverflow;
+  delete document.body.dataset.ptPrevTouch;
+}
+
 function ptPinModalToViewport(bg) {
   let raf = 0;
   const apply = () => {
@@ -699,6 +719,7 @@ window.__ptCloseModal = function() {
   if (!bg) return;
   if (typeof bg.__ptCleanup === "function") bg.__ptCleanup();
   bg.remove();
+  ptUnlockBodyScroll();
 };
 
 window.__ptOpenDevices = async function() {
@@ -725,6 +746,7 @@ window.__ptOpenDevices = async function() {
     '</div></div>';
   document.body.appendChild(bg);
   ptPinModalToViewport(bg);
+  ptLockBodyScroll();
   try {
     const data = await ptReadDevices();
     const list = document.getElementById("pt-devices-list");
@@ -754,11 +776,12 @@ window.__ptRenameDevice = async function(id) {
 
 window.__ptForgetDevice = async function(id) {
   if (id === ptGetDeviceId()) { alert("不能移除本设备"); return; }
-  if (!confirm("从列表中移除该设备？\n\n注意：这只是移除记录，不会阻止它继续同步。要真正踢下线请 revoke token。")) return;
+  if (!confirm("从列表中移除该设备？\n\n移除后该设备即使再次打开也不会重新出现在列表里（记录作为墓碑保留）。要真正踢下线请 revoke token。")) return;
   try {
     const data = await ptReadDevices();
-    const filtered = (data.devices || []).filter((d) => d.id !== id);
-    const resp = await ptWriteDevices(filtered, data.sha);
+    const now = Math.floor(Date.now() / 1000);
+    const updated = (data.devices || []).map((d) => d.id === id ? { ...d, removed: true, removedAt: now } : d);
+    const resp = await ptWriteDevices(updated, data.sha);
     if (!resp.ok) { alert("移除失败：HTTP " + resp.status); return; }
     window.__ptOpenDevices();
   } catch (e) { alert("移除失败：" + e.message); }
@@ -812,6 +835,7 @@ window.__ptOpenSettings = function() {
     '</div></div>';
   document.body.appendChild(bg);
   ptPinModalToViewport(bg);
+  ptLockBodyScroll();
   // Don't pre-fill the field; user can clear and re-enter if needed
 };
 
