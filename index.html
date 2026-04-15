@@ -1638,7 +1638,7 @@ function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onCl
             </div>)}
           </div>}
           <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={() => { const ns = nextStatus(taskStatus(edit)); u({ status: ns, done: ns === "done" }); }} style={{ flex: 1, padding: "8px 0", background: taskIsDone(edit) ? "#f8f9fa" : taskIsDoing(edit) ? "#fff8e1" : "#343a40", color: taskIsDone(edit) ? "#495057" : taskIsDoing(edit) ? "#F08C00" : "#fff", border: taskIsDone(edit) ? "1px solid #dee2e6" : taskIsDoing(edit) ? "1px solid #F08C00" : "none", borderRadius: 6, fontSize: 13, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>{STATUS_LABELS[nextStatus(taskStatus(edit))]}</button>
+            <button onClick={() => { const ns = nextStatus(taskStatus(edit)); u({ status: ns, done: ns === "done", clicks: [...(edit.clicks || []), { ts: Date.now(), status: ns }] }); }} style={{ flex: 1, padding: "8px 0", background: taskIsDone(edit) ? "#f8f9fa" : taskIsDoing(edit) ? "#fff8e1" : "#343a40", color: taskIsDone(edit) ? "#495057" : taskIsDoing(edit) ? "#F08C00" : "#fff", border: taskIsDone(edit) ? "1px solid #dee2e6" : taskIsDoing(edit) ? "1px solid #F08C00" : "none", borderRadius: 6, fontSize: 13, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>{STATUS_LABELS[nextStatus(taskStatus(edit))]}</button>
             <button onClick={handleDelete} style={{ padding: "8px 16px", background: "#fff", color: "#E03131", border: "1px solid #fcc", borderRadius: 6, fontSize: 13, cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 4 }}><Trash size={14} /> 删除</button>
           </div>
         </div>
@@ -2447,6 +2447,15 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
     const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6); sunday.setHours(23,59,59,999);
     return { monday, sunday };
   };
+  const effectiveStatus = (item, recurDate) => {
+    if (recurDate) {
+      if ((item.recurDone || []).includes(recurDate)) return "done";
+      if ((item.recurFailed || []).includes(recurDate)) return "failed";
+      if ((item.recurDoing || []).includes(recurDate)) return "doing";
+      return "todo";
+    }
+    return taskStatus(item);
+  };
   const collectDayDiffs = (dateStr) => {
     if (!dateStr) return [];
     const dayStart = new Date(dateStr + "T00:00:00");
@@ -2454,29 +2463,48 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
     dayEnd.setDate(dayEnd.getDate() + 1);
     const startTs = dayStart.getTime();
     const endTs = dayEnd.getTime();
+    const isToday = dateStr === toDS(new Date());
     const out = [];
     projects.forEach(p => {
       const pIdx = projectIndexMap[p.id] ?? 0;
       const pColor = getProjectColor(projectHueOf(p, pIdx), projectSatOf(p), projectLitOf(p));
       const process = (item, title, parentTitle) => {
         const clicks = (item.clicks || []).filter(c => typeof c?.ts === "number");
-        const dayByBucket = new Map();
-        clicks.forEach(c => {
-          if (c.ts < startTs || c.ts >= endTs) return;
-          const key = c.recurDate || "";
-          const prev = dayByBucket.get(key);
-          if (!prev || c.ts > prev.ts) dayByBucket.set(key, c);
-        });
-        dayByBucket.forEach((latest, bucketKey) => {
+        const bucketsTouched = new Set();
+        clicks.forEach(c => { if (c.ts >= startTs && c.ts < endTs) bucketsTouched.add(c.recurDate || ""); });
+        bucketsTouched.forEach(bucketKey => {
+          // Baseline = last click before the day in the same bucket, or "todo".
           let before = "todo";
-          let prev = null;
+          let preLatest = null;
           clicks.forEach(c => {
             if (c.ts >= startTs || (c.recurDate || "") !== bucketKey) return;
-            if (!prev || c.ts > prev.ts) prev = c;
+            if (!preLatest || c.ts > preLatest.ts) preLatest = c;
           });
-          if (prev) before = prev.status;
-          if (latest.status !== before) {
-            out.push({ ts: latest.ts, before, status: latest.status, taskTitle: title, parentTitle, projectName: p.name, projectColor: pColor, recurDate: bucketKey || null });
+          if (preLatest) before = preLatest.status;
+          // After: for today use live effective status (handles cases where status was
+          // changed without recording a click, e.g. via the old edit-modal bug).
+          // For past days use the latest click in range (reconstructed end-of-day).
+          let after, afterTs = 0;
+          if (isToday) {
+            after = effectiveStatus(item, bucketKey || null);
+          } else {
+            let latest = null;
+            clicks.forEach(c => {
+              if (c.ts < startTs || c.ts >= endTs) return;
+              if ((c.recurDate || "") !== bucketKey) return;
+              if (!latest || c.ts > latest.ts) latest = c;
+            });
+            if (!latest) return;
+            after = latest.status;
+            afterTs = latest.ts;
+          }
+          if (isToday) {
+            let latestToday = 0;
+            clicks.forEach(c => { if (c.ts >= startTs && c.ts < endTs && (c.recurDate || "") === bucketKey && c.ts > latestToday) latestToday = c.ts; });
+            afterTs = latestToday;
+          }
+          if (after !== before) {
+            out.push({ ts: afterTs, before, status: after, taskTitle: title, parentTitle, projectName: p.name, projectColor: pColor, recurDate: bucketKey || null });
           }
         });
       };
