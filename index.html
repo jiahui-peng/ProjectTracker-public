@@ -2483,31 +2483,38 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
   };
   const dayClicks = useMemo(() => allClicks.filter(c => toDS(new Date(c.ts)) === dayDate), [allClicks, dayDate]);
 
-  // Today's diff: compare current leaf status against its status at today's midnight,
-  // derived from clicks history (last click before 00:00 today). Tasks with no prior click
-  // are treated as "todo" at midnight.
+  // Today's diff is derived purely from clicks, bucketed per (item, recurDate):
+  // - latest click today per bucket = "current status since midnight"
+  // - last click before midnight in the same bucket = baseline (or "todo" if none)
+  // Recur occurrences get their own buckets via recurDate, so daily habits show up too.
   const todayDiffs = useMemo(() => {
     const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
     const todayStart = midnight.getTime();
-    const statusAtMidnight = (item) => {
-      const prev = (item.clicks || []).filter(c => c.ts < todayStart && !c.recurDate);
-      if (prev.length === 0) return "todo";
-      prev.sort((a, b) => a.ts - b.ts);
-      return prev[prev.length - 1].status;
-    };
     const out = [];
     projects.forEach(p => {
       const pIdx = projectIndexMap[p.id] ?? 0;
       const pColor = getProjectColor(projectHueOf(p, pIdx), projectSatOf(p), projectLitOf(p));
-      const push = (item, parentTitle) => {
-        const cur = taskStatus(item);
-        const before = statusAtMidnight(item);
-        if (cur !== before) out.push({ before, status: cur, taskTitle: item.title, parentTitle, projectName: p.name, projectColor: pColor });
+      const process = (item, title, parentTitle) => {
+        const clicks = item.clicks || [];
+        const todayByBucket = new Map();
+        clicks.forEach(c => {
+          if (c.ts < todayStart) return;
+          const key = c.recurDate || "";
+          const prev = todayByBucket.get(key);
+          if (!prev || c.ts > prev.ts) todayByBucket.set(key, c);
+        });
+        todayByBucket.forEach((latest, bucketKey) => {
+          const pre = clicks.filter(c => c.ts < todayStart && (c.recurDate || "") === bucketKey).sort((a, b) => a.ts - b.ts);
+          const before = pre.length > 0 ? pre[pre.length - 1].status : "todo";
+          if (latest.status !== before) {
+            out.push({ before, status: latest.status, taskTitle: title, parentTitle, projectName: p.name, projectColor: pColor, recurDate: bucketKey || null });
+          }
+        });
       };
       p.tasks.forEach(t => {
         const subs = t.subtasks || [];
-        if (subs.length > 0) subs.forEach(s => push(s, t.title));
-        else push(t, "");
+        if (subs.length > 0) subs.forEach(s => process(s, s.title, t.title));
+        else process(t, t.title, "");
       });
     });
     return out;
@@ -2608,7 +2615,7 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
                     <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 4px", borderBottom: "1px solid #f8f9fa" }}>
                       <div style={{ width: 8, height: 8, borderRadius: "50%", background: d.projectColor, flexShrink: 0 }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.taskTitle || "未命名任务"}</div>
+                        <div style={{ fontSize: 13, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.taskTitle || "未命名任务"}{d.recurDate && <span style={{ fontSize: 10, color: "#adb5bd", marginLeft: 6 }}>🔁 {d.recurDate}</span>}</div>
                         <div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{d.projectName || "未命名"}{d.parentTitle ? ` · ${d.parentTitle}` : ""}</div>
                       </div>
                       <span style={{ fontSize: 10, color: "#adb5bd", flexShrink: 0 }}>{STATUS_LABELS[d.before]}</span>
