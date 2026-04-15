@@ -23,6 +23,10 @@
   .task-insert-after { box-shadow: 0 2px 0 0 #868e96 !important; }
   .dragging { opacity: 0.4; }
   .task-drag-over { background: #f0f0f0 !important; }
+  @keyframes pt-view-from-right { from { transform: translateX(36px); opacity: 0.2; } to { transform: translateX(0); opacity: 1; } }
+  @keyframes pt-view-from-left  { from { transform: translateX(-36px); opacity: 0.2; } to { transform: translateX(0); opacity: 1; } }
+  .pt-view[data-enter="fromRight"] { animation: pt-view-from-right 0.22s ease-out; }
+  .pt-view[data-enter="fromLeft"]  { animation: pt-view-from-left  0.22s ease-out; }
   @media (max-width: 600px) { .pt-focus-note { width: 100% !important; min-width: 0 !important; } }
 
   /* ─── Password Gate ─── */
@@ -2786,6 +2790,7 @@ function App() {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState(DEFAULT_SETTINGS.defaultView);
+  const swipeDirRef = useRef(null);
   const [listMode, setListMode] = useState("overview");
   const [showDoneProj, setShowDoneProj] = useState(true);
   const [showSubtasksProj, setShowSubtasksProj] = useState(true);
@@ -2952,8 +2957,8 @@ function App() {
       if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
       const idx = order.indexOf(view);
       if (idx < 0) return;
-      if (dx < 0 && idx < order.length - 1) setView(order[idx + 1]);
-      else if (dx > 0 && idx > 0) setView(order[idx - 1]);
+      if (dx < 0 && idx < order.length - 1) { swipeDirRef.current = "fromRight"; setView(order[idx + 1]); }
+      else if (dx > 0 && idx > 0) { swipeDirRef.current = "fromLeft"; setView(order[idx - 1]); }
     };
     wrap.addEventListener("touchstart", onStart, { passive: true });
     wrap.addEventListener("touchend", onEnd, { passive: true });
@@ -2982,12 +2987,13 @@ function App() {
           <button onClick={() => setSettingsOpen(true)} style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 6, padding: "5px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center" }}><GearIcon size={16} /></button>
           <div className="pt-app-tabs" style={{ display: "flex", background: "#f1f3f5", borderRadius: 6, padding: 2 }}>
             {viewTabs.map(([k, ic, label]) => (
-              <button key={k} onClick={() => setView(k)} style={{ background: view === k ? "#fff" : "transparent", border: "none", borderRadius: 4, padding: "5px 8px", cursor: "pointer", display: "flex", alignItems: "center", gap: 3, fontSize: 11, color: view === k ? "#343a40" : "#868e96", fontWeight: view === k ? 600 : 400, boxShadow: view === k ? "0 1px 3px rgba(0,0,0,0.08)" : "none", transition: "all 0.15s", fontFamily: "inherit" }}>{ic} {label}</button>
+              <button key={k} onClick={() => { swipeDirRef.current = null; setView(k); }} style={{ background: view === k ? "#fff" : "transparent", border: "none", borderRadius: 4, padding: "5px 8px", cursor: "pointer", display: "flex", alignItems: "center", gap: 3, fontSize: 11, color: view === k ? "#343a40" : "#868e96", fontWeight: view === k ? 600 : 400, boxShadow: view === k ? "0 1px 3px rgba(0,0,0,0.08)" : "none", transition: "all 0.15s", fontFamily: "inherit" }}>{ic} {label}</button>
             ))}
           </div>
         </div>
       </div>
 
+      <div className="pt-view" key={view} data-enter={swipeDirRef.current || ""}>
       {view === "focus" ? (
         <FocusView focusMemo={focusMemo} onFocusMemoChange={setFocusMemo} focusNotes={focusNotes} onFocusNotesChange={setFocusNotes} onTrashNote={(note) => { addToTrash("focusNote", note); setFocusNotes(prev => prev.filter(n => n.id !== note.id)); }} />
       ) : view === "collections" ? (
@@ -3016,6 +3022,7 @@ function App() {
       ) : (
         <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} taskSortBy={taskSortBy} onSaveSortBy={(m, sb) => setTaskSortBy(prev => ({ ...prev, [m]: sb }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||40}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onTrashSubtask={trashSubtask} />
       )}
+      </div>
 
       <RecycleBin trash={trash} onRestore={restoreItem} onPermDelete={permDelete} onClear={clearTrash} />
       {settingsOpen && <SettingsPanel settings={settings} onChange={setSettings} onClose={() => setSettingsOpen(false)} />}
