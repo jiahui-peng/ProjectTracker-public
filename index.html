@@ -1135,6 +1135,7 @@ function getRecurOccurrences(recur, rangeStart, rangeEnd) {
   return occ;
 }
 const emptySubtask = () => ({ id: uid(), title: "", done: false, status: "todo", priority: "medium", startDate: "", dueDate: "", tags: [], color: "", note: "", recur: null, recurDone: [], recurDoing: [], recurFailed: [] });
+const newSubtaskFromParent = (parent) => ({ ...emptySubtask(), startDate: parent && parent.startDate ? parent.startDate : "", dueDate: parent && parent.dueDate ? parent.dueDate : "" });
 const emptyCollection = () => ({ id: uid(), title: "", items: [], createdAt: Date.now(), colorIdx: 0 });
 const emptyCollectionItem = () => ({ id: uid(), title: "", links: [], note: "", createdAt: Date.now() });
 
@@ -1436,7 +1437,7 @@ function TaskRow({ task, onUpdate, onDelete, barColor, projHue, onDragStart, onD
           </div>
         </div>
       </div>
-      {expanded && (<div style={{ marginTop: 4 }}>{task.subtasks.map((st) => <SubtaskRow key={st.id} subtask={st} onUpdate={(u) => onUpdate({ ...task, subtasks: task.subtasks.map((x) => x.id === u.id ? u : x) })} onDelete={() => onUpdate({ ...task, subtasks: task.subtasks.filter((x) => x.id !== st.id) })} />)}<button onClick={() => onUpdate({ ...task, subtasks: [...task.subtasks, emptySubtask()] })} style={{ background: "none", border: "none", cursor: "pointer", padding: "4px 0 4px 28px", display: "flex", alignItems: "center", gap: 4, fontSize: 12, color: "#adb5bd" }}><Plus size={12} /> 添加子任务</button></div>)}
+      {expanded && (<div style={{ marginTop: 4 }}>{task.subtasks.map((st) => <SubtaskRow key={st.id} subtask={st} onUpdate={(u) => onUpdate({ ...task, subtasks: task.subtasks.map((x) => x.id === u.id ? u : x) })} onDelete={() => onUpdate({ ...task, subtasks: task.subtasks.filter((x) => x.id !== st.id) })} />)}<button onClick={() => onUpdate({ ...task, subtasks: [...task.subtasks, newSubtaskFromParent(task)] })} style={{ background: "none", border: "none", cursor: "pointer", padding: "4px 0 4px 28px", display: "flex", alignItems: "center", gap: 4, fontSize: 12, color: "#adb5bd" }}><Plus size={12} /> 添加子任务</button></div>)}
     </div>
   );
 }
@@ -1700,7 +1701,7 @@ function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onCl
             </button>
             {subOpen && (<div>
               {(edit.subtasks || []).map(st => <SubtaskRow key={st.id} subtask={st} onUpdate={upd => u({ subtasks: edit.subtasks.map(x => x.id === upd.id ? upd : x) })} onDelete={() => u({ subtasks: edit.subtasks.filter(x => x.id !== st.id) })} />)}
-              <button onClick={() => u({ subtasks: [...(edit.subtasks || []), emptySubtask()] })} style={{ background: "none", border: "none", cursor: "pointer", padding: "4px 0 4px 28px", display: "flex", alignItems: "center", gap: 4, fontSize: 12, color: "#adb5bd" }}><Plus size={12} /> 添加子任务</button>
+              <button onClick={() => u({ subtasks: [...(edit.subtasks || []), newSubtaskFromParent(edit)] })} style={{ background: "none", border: "none", cursor: "pointer", padding: "4px 0 4px 28px", display: "flex", alignItems: "center", gap: 4, fontSize: 12, color: "#adb5bd" }}><Plus size={12} /> 添加子任务</button>
             </div>)}
           </div>}
           <div style={{ display: "flex", gap: 8 }}>
@@ -2286,6 +2287,7 @@ function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, o
                 <span style={{ fontSize: 12.5, color: taskIsClosed(t) ? "#adb5bd" : overdue ? "#E03131" : "#495057", textDecoration: taskIsClosed(t) ? "line-through" : "none", fontWeight: 500, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.recur && <span style={{ fontSize: 10, marginRight: 3 }}>🔁</span>}{t.title || "未命名"}</span>
                 {subs.length > 0 && <button onClick={e => { e.stopPropagation(); toggleSubtasks(t.id); }} title={subCollapsed ? "展开子任务" : "折叠子任务"} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, color: "#adb5bd", display: "flex", alignItems: "center", fontSize: 10 }}>{subCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />} {subs.filter(s => taskIsDone(s)).length}/{subs.length}</button>}
                 {t.dueDate && <span style={{ fontSize: 10, color: overdue ? "#E03131" : "#ced4da", flexShrink: 0 }}>{new Date(t.dueDate + "T00:00:00").getMonth()+1}/{new Date(t.dueDate + "T00:00:00").getDate()}</span>}
+                <span title={PRIORITIES[t.priority] + "优先级"} style={{ fontSize: 10, fontWeight: 600, color: PRIORITY_COLORS[t.priority], flexShrink: 0 }}>{PRIORITIES[t.priority]}</span>
                 <div onClick={e => e.stopPropagation()} style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
                   <NoteButton item={t} onUpdate={upd => onUpdateProject({ ...p, tasks: p.tasks.map(x => x.id === upd.id ? upd : x) })} size={12} />
                   <button onClick={() => onDeleteTask(p.id, t.id)} title="删除任务" style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 1 }}><Trash size={12} /></button>
@@ -2303,12 +2305,12 @@ function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, o
                       </div>
                     );
                   })}
-                  <button onClick={() => onUpdateProject({ ...p, tasks: p.tasks.map(x => x.id === t.id ? { ...x, subtasks: [...(x.subtasks || []), emptySubtask()] } : x) })} style={{ background: "none", border: "none", cursor: "pointer", padding: "2px 0", display: "flex", alignItems: "center", gap: 3, fontSize: 10, color: "#ced4da", fontFamily: "inherit" }}><Plus size={10} /> 子任务</button>
+                  <button onClick={() => onUpdateProject({ ...p, tasks: p.tasks.map(x => x.id === t.id ? { ...x, subtasks: [...(x.subtasks || []), newSubtaskFromParent(t)] } : x) })} style={{ background: "none", border: "none", cursor: "pointer", padding: "2px 0", display: "flex", alignItems: "center", gap: 3, fontSize: 10, color: "#ced4da", fontFamily: "inherit" }}><Plus size={10} /> 子任务</button>
                 </div>
               )}
               {showSubtasks && subs.length === 0 && (
                 <div style={{ marginLeft: 24 }}>
-                  <button onClick={() => onUpdateProject({ ...p, tasks: p.tasks.map(x => x.id === t.id ? { ...x, subtasks: [emptySubtask()] } : x) })} style={{ background: "none", border: "none", cursor: "pointer", padding: "0 0 2px", display: "flex", alignItems: "center", gap: 3, fontSize: 10, color: "#e9ecef", fontFamily: "inherit" }} onMouseEnter={e => e.currentTarget.style.color = "#ced4da"} onMouseLeave={e => e.currentTarget.style.color = "#e9ecef"}><Plus size={10} /> 子任务</button>
+                  <button onClick={() => onUpdateProject({ ...p, tasks: p.tasks.map(x => x.id === t.id ? { ...x, subtasks: [newSubtaskFromParent(t)] } : x) })} style={{ background: "none", border: "none", cursor: "pointer", padding: "0 0 2px", display: "flex", alignItems: "center", gap: 3, fontSize: 10, color: "#e9ecef", fontFamily: "inherit" }} onMouseEnter={e => e.currentTarget.style.color = "#ced4da"} onMouseLeave={e => e.currentTarget.style.color = "#e9ecef"}><Plus size={10} /> 子任务</button>
                 </div>
               )}
             </div>
