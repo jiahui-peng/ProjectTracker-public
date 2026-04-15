@@ -1135,7 +1135,7 @@ function getRecurOccurrences(recur, rangeStart, rangeEnd) {
   return occ;
 }
 const emptySubtask = () => ({ id: uid(), title: "", done: false, status: "todo", priority: "medium", startDate: "", dueDate: "", tags: [], color: "", note: "", recur: null, recurDone: [], recurDoing: [], recurFailed: [] });
-const newSubtaskFromParent = (parent) => ({ ...emptySubtask(), startDate: parent && parent.startDate ? parent.startDate : "", dueDate: parent && parent.dueDate ? parent.dueDate : "" });
+const newSubtaskFromParent = (parent) => ({ ...emptySubtask(), startDate: parent && parent.startDate ? parent.startDate : "", dueDate: parent && parent.dueDate ? parent.dueDate : "", priority: parent && parent.priority ? parent.priority : "medium" });
 const emptyCollection = () => ({ id: uid(), title: "", items: [], createdAt: Date.now(), colorIdx: 0 });
 const emptyCollectionItem = () => ({ id: uid(), title: "", links: [], note: "", createdAt: Date.now() });
 
@@ -3129,20 +3129,39 @@ function App() {
   const [gardenChargesUsed, setGardenChargesUsed] = useState(0);
   const [focusNotes, setFocusNotes] = useState([]);
   const [collections, setCollections] = useState([]);
+  const [migrations, setMigrations] = useState({});
 
   useEffect(() => { Promise.resolve(loadData()).then((data) => {
+    const mig = data?.migrations || {};
     if (data?.projects) {
       // One-time migration: assign a stable hue to any project that doesn't have one yet,
       // based on its current index. After this, the hue follows the project regardless of reordering.
       const usedKeys = new Set(data.projects.filter(p => typeof p.hue === "number").map(p => `${p.hue}-${p.sat || 48}-${p.lit || 62}`));
-      const migrated = data.projects.map((p, idx) => {
+      let migrated = data.projects.map((p, idx) => {
         if (typeof p.hue === "number") return p;
         const entry = PROJECT_PALETTE.find(c => !usedKeys.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[idx % PROJECT_PALETTE.length];
         usedKeys.add(`${entry.h}-${entry.s}-${entry.l}`);
         return { ...p, hue: entry.h, sat: entry.s, lit: entry.l };
       });
+      // One-time migration: subtasks inherit parent's startDate/dueDate/priority.
+      // Only overwrite subtask fields when parent actually has a value set, so
+      // subtasks with explicit user dates under a dateless parent stay intact.
+      if (!mig.subtaskInheritV1) {
+        migrated = migrated.map(p => ({ ...p, tasks: (p.tasks || []).map(t => {
+          const subs = t.subtasks || [];
+          if (subs.length === 0) return t;
+          return { ...t, subtasks: subs.map(s => ({
+            ...s,
+            startDate: t.startDate || s.startDate || "",
+            dueDate: t.dueDate || s.dueDate || "",
+            priority: t.priority || s.priority || "medium",
+          })) };
+        }) }));
+        mig.subtaskInheritV1 = true;
+      }
       setProjects(migrated);
     }
+    setMigrations(mig);
     if (data?.trash) setTrash(data.trash);
     const loadedTaskCustomOrder = data?.taskCustomOrder || {};
     if (data?.taskCustomOrder) setTaskCustomOrder(loadedTaskCustomOrder);
@@ -3159,7 +3178,7 @@ function App() {
     setView(merged.defaultView);
     setLoading(false);
   }); }, []);
-  useEffect(() => { if (!loading) saveData({ projects, trash, settings, taskCustomOrder, taskSortBy, taskSortByVersion: TASK_SORT_PREFS_VERSION, focusMemo, gardenChargesUsed, focusNotes, collections }); }, [projects, trash, settings, taskCustomOrder, taskSortBy, focusMemo, gardenChargesUsed, focusNotes, collections, loading]);
+  useEffect(() => { if (!loading) saveData({ projects, trash, settings, taskCustomOrder, taskSortBy, taskSortByVersion: TASK_SORT_PREFS_VERSION, focusMemo, gardenChargesUsed, focusNotes, collections, migrations }); }, [projects, trash, settings, taskCustomOrder, taskSortBy, focusMemo, gardenChargesUsed, focusNotes, collections, migrations, loading]);
   useEffect(() => {
     const dark = settings.theme === "dark";
     document.documentElement.dataset.theme = dark ? "dark" : "light";
