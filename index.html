@@ -2371,40 +2371,6 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
     return { total, done, failed, overdue, rate: total > 0 ? Math.round((done / total) * 100) : 0 };
   }, [projects]);
 
-  // Click activity log: collect all clicks across tasks for date-based filtering
-  const allClicks = useMemo(() => {
-    const list = [];
-    projects.forEach(p => {
-      const pIdx = projectIndexMap[p.id] ?? 0;
-      const pHue = projectHueOf(p, pIdx);
-      const pSat = projectSatOf(p);
-      const pLit = projectLitOf(p);
-      const pColor = getProjectColor(pHue, pSat, pLit);
-      const collectClicks = (item, title, parentTitle) => {
-        // Dedupe per (item + recurDate + day): show only the latest non-todo status change per day
-        const byBucket = new Map();
-        (item.clicks || []).forEach(c => {
-          if (c.status === "todo") return;
-          const dayStr = toDS(new Date(c.ts));
-          const key = `${c.recurDate || ""}|${dayStr}`;
-          const prev = byBucket.get(key);
-          if (!prev || c.ts > prev.ts) byBucket.set(key, c);
-        });
-        byBucket.forEach(c => list.push({ ts: c.ts, status: c.status, recurDate: c.recurDate, taskId: item.id, taskTitle: title, parentTitle, projectName: p.name, projectColor: pColor }));
-      };
-      p.tasks.forEach(t => {
-        const subs = t.subtasks || [];
-        if (subs.length > 0) {
-          subs.forEach(s => collectClicks(s, s.title, t.title));
-        } else {
-          collectClicks(t, t.title, "");
-        }
-      });
-    });
-    list.sort((a, b) => b.ts - a.ts);
-    return list;
-  }, [projects, projectIndexMap]);
-
   const [waterActive, setWaterActive] = useState(false);
   const [sunActive, setSunActive] = useState(false);
   const [sparkle, setSparkle] = useState(false);
@@ -2481,33 +2447,36 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
     const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6); sunday.setHours(23,59,59,999);
     return { monday, sunday };
   };
-  const dayClicks = useMemo(() => allClicks.filter(c => toDS(new Date(c.ts)) === dayDate), [allClicks, dayDate]);
-
-  // Today's diff is derived purely from clicks, bucketed per (item, recurDate):
-  // - latest click today per bucket = "current status since midnight"
-  // - last click before midnight in the same bucket = baseline (or "todo" if none)
-  // Recur occurrences get their own buckets via recurDate, so daily habits show up too.
-  const todayDiffs = useMemo(() => {
-    const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
-    const todayStart = midnight.getTime();
+  const collectDayDiffs = (dateStr) => {
+    if (!dateStr) return [];
+    const dayStart = new Date(dateStr + "T00:00:00");
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayEnd.getDate() + 1);
+    const startTs = dayStart.getTime();
+    const endTs = dayEnd.getTime();
     const out = [];
     projects.forEach(p => {
       const pIdx = projectIndexMap[p.id] ?? 0;
       const pColor = getProjectColor(projectHueOf(p, pIdx), projectSatOf(p), projectLitOf(p));
       const process = (item, title, parentTitle) => {
-        const clicks = item.clicks || [];
-        const todayByBucket = new Map();
+        const clicks = (item.clicks || []).filter(c => typeof c?.ts === "number");
+        const dayByBucket = new Map();
         clicks.forEach(c => {
-          if (c.ts < todayStart) return;
+          if (c.ts < startTs || c.ts >= endTs) return;
           const key = c.recurDate || "";
-          const prev = todayByBucket.get(key);
-          if (!prev || c.ts > prev.ts) todayByBucket.set(key, c);
+          const prev = dayByBucket.get(key);
+          if (!prev || c.ts > prev.ts) dayByBucket.set(key, c);
         });
-        todayByBucket.forEach((latest, bucketKey) => {
-          const pre = clicks.filter(c => c.ts < todayStart && (c.recurDate || "") === bucketKey).sort((a, b) => a.ts - b.ts);
-          const before = pre.length > 0 ? pre[pre.length - 1].status : "todo";
+        dayByBucket.forEach((latest, bucketKey) => {
+          let before = "todo";
+          let prev = null;
+          clicks.forEach(c => {
+            if (c.ts >= startTs || (c.recurDate || "") !== bucketKey) return;
+            if (!prev || c.ts > prev.ts) prev = c;
+          });
+          if (prev) before = prev.status;
           if (latest.status !== before) {
-            out.push({ before, status: latest.status, taskTitle: title, parentTitle, projectName: p.name, projectColor: pColor, recurDate: bucketKey || null });
+            out.push({ ts: latest.ts, before, status: latest.status, taskTitle: title, parentTitle, projectName: p.name, projectColor: pColor, recurDate: bucketKey || null });
           }
         });
       };
@@ -2517,13 +2486,25 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
         else process(t, t.title, "");
       });
     });
+    out.sort((a, b) => b.ts - a.ts);
     return out;
-  }, [projects, projectIndexMap, refreshTick]);
-  const weekClicks = useMemo(() => {
+  };
+  const dayDiffs = useMemo(() => collectDayDiffs(dayDate), [projects, projectIndexMap, dayDate, refreshTick]);
+  const weekDiffs = useMemo(() => {
     if (!weekDate) return [];
     const { monday, sunday } = weekRangeOf(new Date(weekDate + "T00:00:00"));
-    return allClicks.filter(c => { const d = new Date(c.ts); return d >= monday && d <= sunday; });
-  }, [allClicks, weekDate]);
+    const out = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday);
+      d.setDate(monday.getDate() + i);
+      out.push(...collectDayDiffs(toDS(d)));
+    }
+    out.sort((a, b) => b.ts - a.ts);
+    return out.filter(c => {
+      const d = new Date(c.ts);
+      return d >= monday && d <= sunday;
+    });
+  }, [projects, projectIndexMap, weekDate, refreshTick]);
 
   const renderActivityList = (clicks, emptyMsg) => {
     if (clicks.length === 0) return <div style={{ textAlign: "center", padding: "32px 0", color: "#ced4da", fontSize: 13 }}>{emptyMsg}</div>;
@@ -2604,35 +2585,28 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
             {dayDate !== todayStr && <button onClick={() => setDayDate(todayStr)} style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 5, padding: "4px 10px", fontSize: 11, color: "#495057", cursor: "pointer", fontFamily: "inherit" }}>今天</button>}
             {dayDate === todayStr && <button onClick={() => setRefreshTick(n => n + 1)} title="重新比对当前状态和今日起点" style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 5, padding: "4px 10px", fontSize: 11, color: "#495057", cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 4 }}><RotateCcw size={12} /> 刷新</button>}
           </div>
-          {dayDate === todayStr ? (
-            <>
-              <div style={{ fontSize: 13, color: "#868e96", marginBottom: 12 }}>今天 · {todayDiffs.length} 项变化 · {todayDiffs.filter(d => d.status === "done").length} 完成 · {todayDiffs.filter(d => d.status === "doing").length} 开始{todayDiffs.filter(d => d.status === "failed").length > 0 && ` · ${todayDiffs.filter(d => d.status === "failed").length} 失败`}</div>
-              {todayDiffs.length === 0 ? (
-                <div style={{ textAlign: "center", padding: "32px 0", color: "#ced4da", fontSize: 13 }}>今天还没有任务进展 ✨</div>
-              ) : (
-                <div>
-                  {todayDiffs.map((d, i) => (
-                    <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 4px", borderBottom: "1px solid #f8f9fa" }}>
-                      <div style={{ width: 8, height: 8, borderRadius: "50%", background: d.projectColor, flexShrink: 0 }} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.taskTitle || "未命名任务"}{d.recurDate && <span style={{ fontSize: 10, color: "#adb5bd", marginLeft: 6 }}>🔁 {d.recurDate}</span>}</div>
-                        <div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{d.projectName || "未命名"}{d.parentTitle ? ` · ${d.parentTitle}` : ""}</div>
-                      </div>
-                      <span style={{ fontSize: 10, color: "#adb5bd", flexShrink: 0 }}>{STATUS_LABELS[d.before]}</span>
-                      <ArrowRight size={10} stroke="#ced4da" />
-                      <span style={{ fontSize: 10, fontWeight: 600, color: STATUS_COLOR[d.status] || "#F08C00", padding: "2px 0", background: (STATUS_COLOR[d.status] || "#F08C00") + "15", borderRadius: 3, flexShrink: 0, width: 44, textAlign: "center", boxSizing: "border-box" }}>{STATUS_LABELS[d.status]}</span>
+          <>
+            <div style={{ fontSize: 13, color: "#868e96", marginBottom: 12 }}>{dayDate === todayStr ? "今天" : dayDate} · {dayDiffs.length} 项变化 · {dayDiffs.filter(d => d.status === "done").length} 完成 · {dayDiffs.filter(d => d.status === "doing").length} 开始{dayDiffs.filter(d => d.status === "failed").length > 0 && ` · ${dayDiffs.filter(d => d.status === "failed").length} 失败`}</div>
+            {dayDiffs.length === 0 ? (
+              <div style={{ textAlign: "center", padding: "32px 0", color: "#ced4da", fontSize: 13 }}>{dayDate === todayStr ? "今天还没有任务进展 ✨" : "这一天没有任务进展"}</div>
+            ) : (
+              <div>
+                {dayDiffs.map((d, i) => (
+                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 4px", borderBottom: "1px solid #f8f9fa" }}>
+                    <div style={{ width: 8, height: 8, borderRadius: "50%", background: d.projectColor, flexShrink: 0 }} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 13, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.taskTitle || "未命名任务"}{d.recurDate && <span style={{ fontSize: 10, color: "#adb5bd", marginLeft: 6 }}>🔁 {d.recurDate}</span>}</div>
+                      <div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{d.projectName || "未命名"}{d.parentTitle ? ` · ${d.parentTitle}` : ""}</div>
                     </div>
-                  ))}
-                </div>
-              )}
-              <div style={{ fontSize: 10, color: "#ced4da", marginTop: 10, textAlign: "center" }}>基线 = 今天 00:00 的状态（从 clicks 历史推算）</div>
-            </>
-          ) : (
-            <>
-              <div style={{ fontSize: 13, color: "#868e96", marginBottom: 12 }}>{dayDate} · {dayClicks.length} 个动作 · {dayClicks.filter(c => c.status === "done").length} 完成 · {dayClicks.filter(c => c.status === "doing").length} 开始{dayClicks.filter(c => c.status === "failed").length > 0 && ` · ${dayClicks.filter(c => c.status === "failed").length} 失败`}</div>
-              {renderActivityList(dayClicks, "这一天没有任务进展")}
-            </>
-          )}
+                    <span style={{ fontSize: 10, color: "#adb5bd", flexShrink: 0 }}>{STATUS_LABELS[d.before]}</span>
+                    <ArrowRight size={10} stroke="#ced4da" />
+                    <span style={{ fontSize: 10, fontWeight: 600, color: STATUS_COLOR[d.status] || "#F08C00", padding: "2px 0", background: (STATUS_COLOR[d.status] || "#F08C00") + "15", borderRadius: 3, flexShrink: 0, width: 44, textAlign: "center", boxSizing: "border-box" }}>{STATUS_LABELS[d.status]}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{ fontSize: 10, color: "#ced4da", marginTop: 10, textAlign: "center" }}>基线 = {dayDate} 00:00 的状态（从 clicks 历史推算）</div>
+          </>
         </div>
       ) : statsTab === "week" ? (
         (() => {
@@ -2646,9 +2620,9 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
                 <button onClick={() => { const d = new Date(weekDate + "T00:00:00"); d.setDate(d.getDate() + 7); const ns = toDS(d); if (ns <= todayStr) setWeekDate(ns); }} title="下一周" style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 5, padding: "4px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center", fontFamily: "inherit" }}><ChevronRight size={12} /></button>
                 {!isCurWeek && <button onClick={() => setWeekDate(todayStr)} style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 5, padding: "4px 10px", fontSize: 11, color: "#495057", cursor: "pointer", fontFamily: "inherit" }}>本周</button>}
               </div>
-              <div style={{ fontSize: 13, color: "#868e96", marginBottom: 12 }}>{isCurWeek ? "本周" : `${toDS(monday)} ~ ${toDS(sunday)}`} · {weekClicks.length} 个动作 · {weekClicks.filter(c => c.status === "done").length} 完成 · {weekClicks.filter(c => c.status === "doing").length} 开始{weekClicks.filter(c => c.status === "failed").length > 0 && ` · ${weekClicks.filter(c => c.status === "failed").length} 失败`}</div>
-              {renderWeekChart(weekDate, weekClicks)}
-              {renderActivityList(weekClicks, "这一周没有任务进展")}
+              <div style={{ fontSize: 13, color: "#868e96", marginBottom: 12 }}>{isCurWeek ? "本周" : `${toDS(monday)} ~ ${toDS(sunday)}`} · {weekDiffs.length} 项变化 · {weekDiffs.filter(c => c.status === "done").length} 完成 · {weekDiffs.filter(c => c.status === "doing").length} 开始{weekDiffs.filter(c => c.status === "failed").length > 0 && ` · ${weekDiffs.filter(c => c.status === "failed").length} 失败`}</div>
+              {renderWeekChart(weekDate, weekDiffs)}
+              {renderActivityList(weekDiffs, "这一周没有任务进展")}
             </div>
           );
         })()
