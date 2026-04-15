@@ -2203,8 +2203,8 @@ const PT_FREE_MSGS = [
 // ─── Stats View (Interactive SVG Vine Garden) ───
 function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }) {
   const [statsTab, setStatsTab] = useState("today");
-  const [historyDate, setHistoryDate] = useState(toDS(new Date()));
-  const [historyMode, setHistoryMode] = useState("day");
+  const [dayDate, setDayDate] = useState(toDS(new Date()));
+  const [weekDate, setWeekDate] = useState(toDS(new Date()));
   // If a task has subtasks, count its subtasks instead of the task itself.
   const stats = useMemo(() => {
     let total = 0, done = 0, overdue = 0;
@@ -2323,18 +2323,20 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
   const rainCount = 35;
   const animDur = "4.5s";
 
-  // Today/Week activity computation
   const todayStr = toDS(new Date());
-  const isToday = (ts) => toDS(new Date(ts)) === todayStr;
-  const isThisWeek = (ts) => {
-    const d = new Date(ts); const today = new Date();
-    const dow = (today.getDay() + 6) % 7; // Mon=0
-    const monday = new Date(today); monday.setDate(today.getDate() - dow); monday.setHours(0,0,0,0);
+  const weekRangeOf = (anchor) => {
+    const a = new Date(anchor); a.setHours(0,0,0,0);
+    const dow = (a.getDay() + 6) % 7; // Mon=0
+    const monday = new Date(a); monday.setDate(a.getDate() - dow); monday.setHours(0,0,0,0);
     const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6); sunday.setHours(23,59,59,999);
-    return d >= monday && d <= sunday;
+    return { monday, sunday };
   };
-  const todayClicks = useMemo(() => allClicks.filter(c => isToday(c.ts)), [allClicks]);
-  const weekClicks = useMemo(() => allClicks.filter(c => isThisWeek(c.ts)), [allClicks]);
+  const dayClicks = useMemo(() => allClicks.filter(c => toDS(new Date(c.ts)) === dayDate), [allClicks, dayDate]);
+  const weekClicks = useMemo(() => {
+    if (!weekDate) return [];
+    const { monday, sunday } = weekRangeOf(new Date(weekDate + "T00:00:00"));
+    return allClicks.filter(c => { const d = new Date(c.ts); return d >= monday && d <= sunday; });
+  }, [allClicks, weekDate]);
 
   const renderActivityList = (clicks, emptyMsg) => {
     if (clicks.length === 0) return <div style={{ textAlign: "center", padding: "32px 0", color: "#ced4da", fontSize: 13 }}>{emptyMsg}</div>;
@@ -2355,20 +2357,6 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
       </div>
     );
   };
-
-  const weekRangeOf = (anchor) => {
-    const a = new Date(anchor); a.setHours(0,0,0,0);
-    const dow = (a.getDay() + 6) % 7; // Mon=0
-    const monday = new Date(a); monday.setDate(a.getDate() - dow); monday.setHours(0,0,0,0);
-    const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6); sunday.setHours(23,59,59,999);
-    return { monday, sunday };
-  };
-  const historyClicks = useMemo(() => {
-    if (!historyDate) return [];
-    if (historyMode === "day") return allClicks.filter(c => toDS(new Date(c.ts)) === historyDate);
-    const { monday, sunday } = weekRangeOf(new Date(historyDate + "T00:00:00"));
-    return allClicks.filter(c => { const d = new Date(c.ts); return d >= monday && d <= sunday; });
-  }, [allClicks, historyDate, historyMode]);
 
   const renderWeekChart = (refDateStr, clicks) => {
     const anchor = refDateStr ? new Date(refDateStr + "T00:00:00") : new Date();
@@ -2415,38 +2403,40 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 8 }}>
         <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>统计</h2>
         <div style={{ display: "flex", gap: 4 }}>
-          {[["today", "今日"], ["week", "本周"], ["history", "历史"], ["global", "全局"]].map(([k, l]) => (
+          {[["today", "今日"], ["week", "本周"], ["global", "全局"]].map(([k, l]) => (
             <button key={k} onClick={() => setStatsTab(k)} style={{ background: statsTab === k ? "#343a40" : "transparent", color: statsTab === k ? "#fff" : "#868e96", border: "none", borderRadius: 5, padding: "5px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>{l}</button>
           ))}
         </div>
       </div>
       {statsTab === "today" ? (
         <div>
-          <div style={{ fontSize: 13, color: "#868e96", marginBottom: 12 }}>今天 {todayClicks.length} 个动作 · {todayClicks.filter(c => c.status === "done").length} 完成 · {todayClicks.filter(c => c.status === "doing").length} 开始</div>
-          {renderActivityList(todayClicks, "今天还没有任务进展 ✨")}
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+            <button onClick={() => { const d = new Date(dayDate + "T00:00:00"); d.setDate(d.getDate() - 1); setDayDate(toDS(d)); }} title="前一天" style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 5, padding: "4px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center", fontFamily: "inherit" }}><ChevronLeft size={12} /></button>
+            <input type="date" value={dayDate} onChange={e => setDayDate(e.target.value || todayStr)} max={todayStr} style={{ border: "1px solid #e9ecef", borderRadius: 6, padding: "5px 10px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057" }} />
+            <button onClick={() => { const d = new Date(dayDate + "T00:00:00"); d.setDate(d.getDate() + 1); const ns = toDS(d); if (ns <= todayStr) setDayDate(ns); }} title="后一天" style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 5, padding: "4px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center", fontFamily: "inherit" }}><ChevronRight size={12} /></button>
+            {dayDate !== todayStr && <button onClick={() => setDayDate(todayStr)} style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 5, padding: "4px 10px", fontSize: 11, color: "#495057", cursor: "pointer", fontFamily: "inherit" }}>今天</button>}
+          </div>
+          <div style={{ fontSize: 13, color: "#868e96", marginBottom: 12 }}>{dayDate === todayStr ? "今天" : dayDate} · {dayClicks.length} 个动作 · {dayClicks.filter(c => c.status === "done").length} 完成 · {dayClicks.filter(c => c.status === "doing").length} 开始</div>
+          {renderActivityList(dayClicks, dayDate === todayStr ? "今天还没有任务进展 ✨" : "这一天没有任务进展")}
         </div>
       ) : statsTab === "week" ? (
-        <div>
-          <div style={{ fontSize: 13, color: "#868e96", marginBottom: 12 }}>本周 {weekClicks.length} 个动作 · {weekClicks.filter(c => c.status === "done").length} 完成 · {weekClicks.filter(c => c.status === "doing").length} 开始</div>
-          {renderWeekChart(todayStr, weekClicks)}
-          {renderActivityList(weekClicks, "本周还没有任务进展")}
-        </div>
-      ) : statsTab === "history" ? (
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
-            <input type="date" value={historyDate} onChange={e => setHistoryDate(e.target.value)} max={todayStr} style={{ border: "1px solid #e9ecef", borderRadius: 6, padding: "5px 10px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057" }} />
-            <div style={{ display: "flex", gap: 4 }}>
-              {[["day", "当日"], ["week", "所在周"]].map(([k, l]) => (
-                <button key={k} onClick={() => setHistoryMode(k)} style={{ background: historyMode === k ? "#343a40" : "transparent", color: historyMode === k ? "#fff" : "#868e96", border: "1px solid", borderColor: historyMode === k ? "#343a40" : "#e9ecef", borderRadius: 5, padding: "4px 12px", fontSize: 11, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>{l}</button>
-              ))}
+        (() => {
+          const { monday, sunday } = weekRangeOf(new Date(weekDate + "T00:00:00"));
+          const isCurWeek = todayStr >= toDS(monday) && todayStr <= toDS(sunday);
+          return (
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+                <button onClick={() => { const d = new Date(weekDate + "T00:00:00"); d.setDate(d.getDate() - 7); setWeekDate(toDS(d)); }} title="上一周" style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 5, padding: "4px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center", fontFamily: "inherit" }}><ChevronLeft size={12} /></button>
+                <input type="date" value={weekDate} onChange={e => setWeekDate(e.target.value || todayStr)} max={todayStr} style={{ border: "1px solid #e9ecef", borderRadius: 6, padding: "5px 10px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057" }} />
+                <button onClick={() => { const d = new Date(weekDate + "T00:00:00"); d.setDate(d.getDate() + 7); const ns = toDS(d); if (ns <= todayStr) setWeekDate(ns); }} title="下一周" style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 5, padding: "4px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center", fontFamily: "inherit" }}><ChevronRight size={12} /></button>
+                {!isCurWeek && <button onClick={() => setWeekDate(todayStr)} style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 5, padding: "4px 10px", fontSize: 11, color: "#495057", cursor: "pointer", fontFamily: "inherit" }}>本周</button>}
+              </div>
+              <div style={{ fontSize: 13, color: "#868e96", marginBottom: 12 }}>{isCurWeek ? "本周" : `${toDS(monday)} ~ ${toDS(sunday)}`} · {weekClicks.length} 个动作 · {weekClicks.filter(c => c.status === "done").length} 完成 · {weekClicks.filter(c => c.status === "doing").length} 开始</div>
+              {renderWeekChart(weekDate, weekClicks)}
+              {renderActivityList(weekClicks, "这一周没有任务进展")}
             </div>
-            <button onClick={() => { const d = new Date(historyDate + "T00:00:00"); d.setDate(d.getDate() - (historyMode === "week" ? 7 : 1)); setHistoryDate(toDS(d)); }} title={historyMode === "week" ? "上一周" : "前一天"} style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 5, padding: "4px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center", fontFamily: "inherit" }}><ChevronLeft size={12} /></button>
-            <button onClick={() => { const d = new Date(historyDate + "T00:00:00"); d.setDate(d.getDate() + (historyMode === "week" ? 7 : 1)); const ns = toDS(d); if (ns <= todayStr) setHistoryDate(ns); }} title={historyMode === "week" ? "下一周" : "后一天"} style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 5, padding: "4px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center", fontFamily: "inherit" }}><ChevronRight size={12} /></button>
-          </div>
-          <div style={{ fontSize: 13, color: "#868e96", marginBottom: 12 }}>{historyMode === "day" ? historyDate : (() => { const { monday, sunday } = weekRangeOf(new Date(historyDate + "T00:00:00")); return `${toDS(monday)} ~ ${toDS(sunday)}`; })()} · {historyClicks.length} 个动作 · {historyClicks.filter(c => c.status === "done").length} 完成 · {historyClicks.filter(c => c.status === "doing").length} 开始</div>
-          {historyMode === "week" && renderWeekChart(historyDate, historyClicks)}
-          {renderActivityList(historyClicks, historyMode === "day" ? "这一天没有任务进展" : "这一周没有任务进展")}
-        </div>
+          );
+        })()
       ) : (<>
       <div style={{ display: "flex", gap: 24, marginBottom: 16, flexWrap: "wrap" }}>
         {[[stats.total, "总任务", "#343a40"], [stats.done, "已完成", "#2B8A3E"], [stats.overdue, "已过期", "#E03131"], [stats.rate + "%", "完成率", "#343a40"]].map(([v, label, c], i) => (
