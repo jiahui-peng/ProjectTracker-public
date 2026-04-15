@@ -2949,15 +2949,21 @@ function detectLinkProvider(url) {
     if (h.includes("gemini.google.com") || h.includes("bard.google.com") || h.includes("aistudio.google.com")) return "gemini";
     if (h.includes("notebooklm")) return "notebooklm";
     if (h.includes("biomni")) return "biomni";
+    if (h.includes("nature.com")) return "nature";
+    if (h.includes("science.org") || h.includes("sciencemag.org")) return "science";
   } catch (e) {}
   return null;
 }
+const LINK_FONT_SANS = "system-ui, -apple-system, 'SF Pro', 'Inter', sans-serif";
+const LINK_FONT_SERIF = "Georgia, 'Times New Roman', serif";
 const LINK_PROVIDERS = {
-  gpt:        { bg: "#10A37F", label: "G", title: "ChatGPT" },
-  claude:     { bg: "#C97A55", label: "C", title: "Claude" },
-  gemini:     { bg: "#4285F4", label: "✦", title: "Gemini" },
-  notebooklm: { bg: "#8B5CF6", label: "N", title: "NotebookLM" },
-  biomni:     { bg: "#0D9488", label: "B", title: "Biomni" },
+  gpt:        { bg: "#FFFFFF", fg: "#000000", label: "G", title: "ChatGPT",   font: LINK_FONT_SANS,  border: true },
+  claude:     { bg: "#D97757", fg: "#FFFFFF", label: "C", title: "Claude",    font: LINK_FONT_SANS },
+  gemini:     { bg: "#4285F4", fg: "#FFFFFF", label: "✦", title: "Gemini",    font: LINK_FONT_SANS },
+  notebooklm: { bg: "#FFFFFF", fg: "#1967D2", label: "N", title: "NotebookLM", font: LINK_FONT_SANS, border: true },
+  biomni:     { bg: "#E5E96D", fg: "#1A1A1A", label: "B", title: "Biomni",    font: LINK_FONT_SANS },
+  nature:     { bg: "#000000", fg: "#FFFFFF", label: "n", title: "Nature",    font: LINK_FONT_SERIF },
+  science:    { bg: "#C72326", fg: "#FFFFFF", label: "S", title: "Science",   font: LINK_FONT_SERIF },
 };
 function LinkBadge({ url }) {
   const p = detectLinkProvider(url);
@@ -2967,7 +2973,7 @@ function LinkBadge({ url }) {
     return <a href={url} target="_blank" rel="noopener noreferrer" title={url} style={{ ...common, fontSize: 14, width: 18, height: 18 }}>🔗</a>;
   }
   return (
-    <a href={url} target="_blank" rel="noopener noreferrer" title={`${cfg.title} · ${url}`} style={{ ...common, width: 18, height: 18, borderRadius: "50%", background: cfg.bg, color: "#fff", fontSize: 10, fontWeight: 700, fontFamily: "system-ui, -apple-system, sans-serif" }}>{cfg.label}</a>
+    <a href={url} target="_blank" rel="noopener noreferrer" title={`${cfg.title} · ${url}`} style={{ ...common, width: 18, height: 18, borderRadius: "50%", background: cfg.bg, color: cfg.fg, fontSize: 10, fontWeight: 700, fontFamily: cfg.font, border: cfg.border ? "1px solid rgba(0,0,0,0.18)" : "none", boxSizing: "border-box" }}>{cfg.label}</a>
   );
 }
 function getItemLinks(it) {
