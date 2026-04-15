@@ -161,18 +161,10 @@
   html[data-theme="dark"] body img,
   html[data-theme="dark"] body video,
   html[data-theme="dark"] body .pt-no-invert { filter: invert(1) hue-rotate(180deg); }
-  html[data-theme="dark"] body input[type="text"],
-  html[data-theme="dark"] body input[type="password"],
-  html[data-theme="dark"] body input[type="number"],
-  html[data-theme="dark"] body input[type="search"],
-  html[data-theme="dark"] body input[type="url"],
-  html[data-theme="dark"] body input[type="date"],
-  html[data-theme="dark"] body input[type="time"],
-  html[data-theme="dark"] body input[type="datetime-local"],
+  html[data-theme="dark"] body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="hidden"]),
   html[data-theme="dark"] body textarea,
   html[data-theme="dark"] body select,
-  html[data-theme="dark"] body [contenteditable="true"],
-  html[data-theme="dark"] body [contenteditable="plaintext-only"] {
+  html[data-theme="dark"] body [contenteditable]:not([contenteditable="false"]) {
     filter: invert(1) hue-rotate(180deg);
     background: #2c2f33 !important;
     color: #e8eaed !important;
@@ -183,30 +175,17 @@
     box-shadow: none !important;
     color-scheme: dark !important;
   }
-  html[data-theme="dark"] body input[type="text"]::placeholder,
-  html[data-theme="dark"] body input[type="password"]::placeholder,
-  html[data-theme="dark"] body input[type="number"]::placeholder,
-  html[data-theme="dark"] body input[type="search"]::placeholder,
-  html[data-theme="dark"] body input[type="url"]::placeholder,
+  html[data-theme="dark"] body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="hidden"])::placeholder,
   html[data-theme="dark"] body textarea::placeholder,
-  html[data-theme="dark"] body [contenteditable="true"]::placeholder,
-  html[data-theme="dark"] body [contenteditable="plaintext-only"]::placeholder {
+  html[data-theme="dark"] body [contenteditable]:not([contenteditable="false"])::placeholder {
     color: #a7adb4 !important;
     -webkit-text-fill-color: #a7adb4 !important;
     opacity: 1 !important;
   }
-  html[data-theme="dark"] body input[type="text"]:focus,
-  html[data-theme="dark"] body input[type="password"]:focus,
-  html[data-theme="dark"] body input[type="number"]:focus,
-  html[data-theme="dark"] body input[type="search"]:focus,
-  html[data-theme="dark"] body input[type="url"]:focus,
-  html[data-theme="dark"] body input[type="date"]:focus,
-  html[data-theme="dark"] body input[type="time"]:focus,
-  html[data-theme="dark"] body input[type="datetime-local"]:focus,
+  html[data-theme="dark"] body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="hidden"]):focus,
   html[data-theme="dark"] body textarea:focus,
   html[data-theme="dark"] body select:focus,
-  html[data-theme="dark"] body [contenteditable="true"]:focus,
-  html[data-theme="dark"] body [contenteditable="plaintext-only"]:focus {
+  html[data-theme="dark"] body [contenteditable]:not([contenteditable="false"]):focus {
     border-color: #7ea7ff !important;
     box-shadow: 0 0 0 2px rgba(126, 167, 255, 0.22) !important;
     outline: none !important;
@@ -216,11 +195,7 @@
     background: #23262a !important;
     color: #e8eaed !important;
   }
-  html[data-theme="dark"] body input[type="text"]:-webkit-autofill,
-  html[data-theme="dark"] body input[type="password"]:-webkit-autofill,
-  html[data-theme="dark"] body input[type="number"]:-webkit-autofill,
-  html[data-theme="dark"] body input[type="search"]:-webkit-autofill,
-  html[data-theme="dark"] body input[type="url"]:-webkit-autofill,
+  html[data-theme="dark"] body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="hidden"]):-webkit-autofill,
   html[data-theme="dark"] body textarea:-webkit-autofill {
     filter: invert(1) hue-rotate(180deg);
     -webkit-text-fill-color: #e8eaed !important;
