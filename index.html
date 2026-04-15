@@ -1192,6 +1192,25 @@ const taskIsClosed = (t) => { const s = taskStatus(t); return s === "done" || s 
 const nextStatus = (s) => s === "todo" ? "doing" : s === "doing" ? "done" : s === "done" ? "failed" : "todo";
 const STATUS_LABELS = { todo: "待完成", doing: "完成中", done: "已完成", failed: "失败" };
 const STATUS_COLOR = { todo: "#ced4da", doing: "#F08C00", done: "#2B8A3E", failed: "#495057" };
+const statusForRecurDate = (item, recurDate) => {
+  if (!recurDate) return taskStatus(item);
+  if ((item.recurDone || []).includes(recurDate)) return "done";
+  if ((item.recurDoing || []).includes(recurDate)) return "doing";
+  if ((item.recurFailed || []).includes(recurDate)) return "failed";
+  return "todo";
+};
+const updateRecurStatusBuckets = (item, recurDate, status, ts = Date.now()) => {
+  const rd = item.recurDone || [];
+  const rg = item.recurDoing || [];
+  const rf = item.recurFailed || [];
+  return {
+    ...item,
+    recurDone: status === "done" ? [...rd.filter(d => d !== recurDate), recurDate] : rd.filter(d => d !== recurDate),
+    recurDoing: status === "doing" ? [...rg.filter(d => d !== recurDate), recurDate] : rg.filter(d => d !== recurDate),
+    recurFailed: status === "failed" ? [...rf.filter(d => d !== recurDate), recurDate] : rf.filter(d => d !== recurDate),
+    clicks: [...(item.clicks || []), { ts, status, recurDate }],
+  };
+};
 
 function TaskStatusIcon({ task, onChange, size = 18 }) {
   const s = taskStatus(task);
@@ -1544,11 +1563,24 @@ function TaskDetailModal({ task, onClose, onToggle }) {
 
 // ─── Task Edit Modal (full editing from task list view) ───
 function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onClose, isSubtask }) {
-  const [edit, setEdit] = useState(() => { const { _pName, _pId, _pIdx, _tIdx, _barColor, _recurDate, _isRecur, ...c } = task; return { tags: [], subtasks: [], priority: "medium", startDate: "", dueDate: "", color: "", note: "", recur: null, recurDone: [], recurDoing: [], recurFailed: [], status: "todo", done: false, ...c }; });
+  const [recurMeta] = useState(() => ({ recurDate: task._recurDate || "", isRecur: !!task._isRecur }));
+  const [edit, setEdit] = useState(() => {
+    const { _pName, _pId, _pIdx, _tIdx, _barColor, _recurDate, _isRecur, _baseStatus, _baseDone, ...c } = task;
+    const next = { tags: [], subtasks: [], priority: "medium", startDate: "", dueDate: "", color: "", note: "", recur: null, recurDone: [], recurDoing: [], recurFailed: [], status: "todo", done: false, ...c };
+    if (_isRecur) {
+      if (_baseStatus != null) next.status = _baseStatus;
+      if (_baseDone != null) next.done = _baseDone;
+    }
+    return next;
+  });
   const [projId, setProjId] = useState(task._pId);
   const [subOpen, setSubOpen] = useState((task.subtasks || []).length > 0);
   const u = (ch) => setEdit(prev => ({ ...prev, ...ch }));
-  const overdue = !taskIsClosed(edit) && isOverdue(edit.dueDate);
+  const currentStatus = recurMeta.isRecur && recurMeta.recurDate ? statusForRecurDate(edit, recurMeta.recurDate) : taskStatus(edit);
+  const currentIsDone = currentStatus === "done";
+  const currentIsDoing = currentStatus === "doing";
+  const currentIsClosed = currentStatus === "done" || currentStatus === "failed";
+  const overdue = !currentIsClosed && isOverdue(edit.dueDate);
   const sp = (edit.subtasks && edit.subtasks.length > 0) ? Math.round((edit.subtasks.filter(s => taskIsDone(s)).length / edit.subtasks.length) * 100) : null;
   const proj = projects.find(p => p.id === projId);
   const projHue = proj ? projectHueOf(proj, projectIndexMap[projId] ?? 0) : 0;
@@ -1570,7 +1602,7 @@ function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onCl
           <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
             <button onClick={handleClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#868e96", padding: 2 }}><XIcon size={18} /></button>
           </div>
-          <input value={edit.title} onChange={e => u({ title: e.target.value })} placeholder="任务名称…" style={{ width: "100%", border: "none", outline: "none", fontSize: 18, fontWeight: 600, color: taskIsClosed(edit) ? "#adb5bd" : "#212529", background: "transparent", fontFamily: "inherit", textDecoration: taskIsClosed(edit) ? "line-through" : "none", marginBottom: 16 }} />
+          <input value={edit.title} onChange={e => u({ title: e.target.value })} placeholder="任务名称…" style={{ width: "100%", border: "none", outline: "none", fontSize: 18, fontWeight: 600, color: currentIsClosed ? "#adb5bd" : "#212529", background: "transparent", fontFamily: "inherit", textDecoration: currentIsClosed ? "line-through" : "none", marginBottom: 16 }} />
           {!isSubtask && <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
             <span style={{ fontSize: 12, color: "#868e96", minWidth: 48 }}>项目</span>
             <select value={projId} onChange={e => setProjId(e.target.value)} style={{ flex: 1, border: "1px solid #e9ecef", borderRadius: 6, padding: "6px 10px", fontSize: 13, outline: "none", fontFamily: "inherit", color: "#495057", background: "#fff" }}>
@@ -1638,7 +1670,11 @@ function TaskEditModal({ task, projects, projectIndexMap, onSave, onDelete, onCl
             </div>)}
           </div>}
           <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={() => { const ns = nextStatus(taskStatus(edit)); u({ status: ns, done: ns === "done", clicks: [...(edit.clicks || []), { ts: Date.now(), status: ns }] }); }} style={{ flex: 1, padding: "8px 0", background: taskIsDone(edit) ? "#f8f9fa" : taskIsDoing(edit) ? "#fff8e1" : "#343a40", color: taskIsDone(edit) ? "#495057" : taskIsDoing(edit) ? "#F08C00" : "#fff", border: taskIsDone(edit) ? "1px solid #dee2e6" : taskIsDoing(edit) ? "1px solid #F08C00" : "none", borderRadius: 6, fontSize: 13, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>{STATUS_LABELS[nextStatus(taskStatus(edit))]}</button>
+            <button onClick={() => setEdit(prev => {
+              const ns = nextStatus(recurMeta.isRecur && recurMeta.recurDate ? statusForRecurDate(prev, recurMeta.recurDate) : taskStatus(prev));
+              if (recurMeta.isRecur && recurMeta.recurDate) return updateRecurStatusBuckets(prev, recurMeta.recurDate, ns);
+              return { ...prev, status: ns, done: ns === "done", clicks: [...(prev.clicks || []), { ts: Date.now(), status: ns }] };
+            })} style={{ flex: 1, padding: "8px 0", background: currentIsDone ? "#f8f9fa" : currentIsDoing ? "#fff8e1" : "#343a40", color: currentIsDone ? "#495057" : currentIsDoing ? "#F08C00" : "#fff", border: currentIsDone ? "1px solid #dee2e6" : currentIsDoing ? "1px solid #F08C00" : "none", borderRadius: 6, fontSize: 13, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>{STATUS_LABELS[nextStatus(currentStatus)]}</button>
             <button onClick={handleDelete} style={{ padding: "8px 16px", background: "#fff", color: "#E03131", border: "1px solid #fcc", borderRadius: 6, fontSize: 13, cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 4 }}><Trash size={14} /> 删除</button>
           </div>
         </div>
@@ -1778,13 +1814,13 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
           if (target) {
             const s = rg.includes(target.start) ? "doing" : "todo";
             const overdueCount = overdue.length;
-            tasks.push({ ...t, done: false, status: s, startDate: target.start, dueDate: target.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: target.start, _isRecur: true, _recurOverdueCount: overdueCount });
+            tasks.push({ ...t, done: false, status: s, startDate: target.start, dueDate: target.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: target.start, _isRecur: true, _baseStatus: taskStatus(t), _baseDone: !!t.done, _recurOverdueCount: overdueCount });
           }
           if (showDone) {
             const recentClosed = [...occs].reverse().find(o => rd.includes(o.start) || rf.includes(o.start));
             if (recentClosed && (!target || recentClosed.start !== target.start)) {
               const cs = rd.includes(recentClosed.start) ? "done" : "failed";
-              tasks.push({ ...t, done: cs === "done", status: cs, startDate: recentClosed.start, dueDate: recentClosed.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: recentClosed.start, _isRecur: true, _recurOverdueCount: 0 });
+              tasks.push({ ...t, done: cs === "done", status: cs, startDate: recentClosed.start, dueDate: recentClosed.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _recurDate: recentClosed.start, _isRecur: true, _baseStatus: taskStatus(t), _baseDone: !!t.done, _recurOverdueCount: 0 });
             }
           }
         } else {
@@ -1961,7 +1997,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
             {t.tags.slice(0, 2).map(tag => <TagPill key={tag} label={tag} />)}
             <span style={{ fontSize: 10, fontWeight: 600, color: PRIORITY_COLORS[t.priority] }}>{PRIORITIES[t.priority]}</span>
-            <NoteButton item={t} onUpdate={upd => { const { _pName, _pId, _pIdx, _tIdx, _barColor, _recurDate, _isRecur, ...clean } = upd; onSaveTask(t._pId, t._pId, clean); }} size={13} />
+            <NoteButton item={t} onUpdate={upd => { const { _pName, _pId, _pIdx, _tIdx, _barColor, _recurDate, _isRecur, _baseStatus, _baseDone, ...clean } = upd; onSaveTask(t._pId, t._pId, clean); }} size={13} />
             <button onClick={() => onDeleteTask(t._pId, t.id)} title="删除" style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><Trash size={13} /></button>
           </div>
         </div>
@@ -1970,7 +2006,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
             {subs.filter(s => showDone || !taskIsClosed(s)).map(st => {
               const sOverdue = !taskIsClosed(st) && isOverdue(st.dueDate);
               return (
-                <div key={st.id} onClick={(e) => { e.stopPropagation(); setSubtaskEdit({ task: { ...st, _pName: t._pName + " · " + (t.title || "任务"), _pId: t._pId, _barColor: t._barColor }, parentTaskId: t.id, projectId: t._pId }); }} style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 0", cursor: "pointer" }}>
+                <div key={st.id} onClick={(e) => { e.stopPropagation(); setSubtaskEdit({ task: { ...st, _pName: t._pName + " · " + (t.title || "任务"), _pId: t._pId, _barColor: t._barColor, _recurDate: t._recurDate, _isRecur: t._isRecur, _baseStatus: taskStatus(st), _baseDone: !!st.done }, parentTaskId: t.id, projectId: t._pId }); }} style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 0", cursor: "pointer" }}>
                   <TaskStatusIcon task={st} onChange={() => { const proj = projects.find(pr => pr.id === t._pId); if (!proj) return; const parentTask = proj.tasks.find(tk => tk.id === t.id); if (!parentTask) return; const newSubs = parentTask.subtasks.map(s => { if (s.id !== st.id) return s; const ns = nextStatus(taskStatus(s)); return { ...s, status: ns, done: ns === "done", clicks: [...(s.clicks || []), { ts: Date.now(), status: ns }] }; }); onSaveTask(t._pId, t._pId, { ...parentTask, subtasks: newSubs }); }} size={12} />
                   <span style={{ fontSize: 11.5, color: taskIsClosed(st) ? "#adb5bd" : sOverdue ? "#E03131" : "#868e96", textDecoration: taskIsClosed(st) ? "line-through" : "none", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{st.recur && <span style={{ fontSize: 9, marginRight: 3 }}>🔁</span>}{st.title || "未命名子任务"}</span>
                   {st.dueDate && <span style={{ fontSize: 9, color: sOverdue ? "#E03131" : "#ced4da", flexShrink: 0 }}>{new Date(st.dueDate + "T00:00:00").getMonth()+1}/{new Date(st.dueDate + "T00:00:00").getDate()}</span>}
@@ -2017,7 +2053,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
         <button onClick={() => { setAddingTask(true); setNewDueDate(toDS(new Date())); setNewStartDate(""); if (projects.length > 0 && !selProjectId) setSelProjectId(projects[0].id); }} style={{ background: "none", border: "1px dashed #dee2e6", borderRadius: 6, padding: "8px 0", width: "100%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 13, color: "#adb5bd", marginTop: 8, fontFamily: "inherit" }} onMouseEnter={e => { e.currentTarget.style.borderColor = "#868e96"; e.currentTarget.style.color = "#868e96"; }} onMouseLeave={e => { e.currentTarget.style.borderColor = "#dee2e6"; e.currentTarget.style.color = "#adb5bd"; }}><Plus size={14} /> 添加任务</button>
       )}
       {detailTask && <TaskEditModal task={detailTask} projects={projects} projectIndexMap={projectIndexMap} onSave={onSaveTask} onDelete={onDeleteTask} onClose={() => setDetailTask(null)} />}
-      {subtaskEdit && <TaskEditModal task={subtaskEdit.task} projects={projects} projectIndexMap={projectIndexMap} onSave={(_o, _n, upd) => { const { _pName, _pId, _pIdx, _tIdx, _barColor, ...clean } = upd; const proj = projects.find(p => p.id === subtaskEdit.projectId); if (!proj) return; const parent = proj.tasks.find(t => t.id === subtaskEdit.parentTaskId); if (!parent) return; onSaveTask(subtaskEdit.projectId, subtaskEdit.projectId, { ...parent, subtasks: parent.subtasks.map(s => s.id === clean.id ? clean : s) }); }} onDelete={(_pId, sid) => { const proj = projects.find(p => p.id === subtaskEdit.projectId); if (!proj) return; const parent = proj.tasks.find(t => t.id === subtaskEdit.parentTaskId); if (!parent) return; onSaveTask(subtaskEdit.projectId, subtaskEdit.projectId, { ...parent, subtasks: parent.subtasks.filter(s => s.id !== sid) }); }} onClose={() => setSubtaskEdit(null)} isSubtask={true} />}
+      {subtaskEdit && <TaskEditModal task={subtaskEdit.task} projects={projects} projectIndexMap={projectIndexMap} onSave={(_o, _n, upd) => { const { _pName, _pId, _pIdx, _tIdx, _barColor, _recurDate, _isRecur, _baseStatus, _baseDone, ...clean } = upd; const proj = projects.find(p => p.id === subtaskEdit.projectId); if (!proj) return; const parent = proj.tasks.find(t => t.id === subtaskEdit.parentTaskId); if (!parent) return; onSaveTask(subtaskEdit.projectId, subtaskEdit.projectId, { ...parent, subtasks: parent.subtasks.map(s => s.id === clean.id ? clean : s) }); }} onDelete={(_pId, sid) => { const proj = projects.find(p => p.id === subtaskEdit.projectId); if (!proj) return; const parent = proj.tasks.find(t => t.id === subtaskEdit.parentTaskId); if (!parent) return; onSaveTask(subtaskEdit.projectId, subtaskEdit.projectId, { ...parent, subtasks: parent.subtasks.filter(s => s.id !== sid) }); }} onClose={() => setSubtaskEdit(null)} isSubtask={true} />}
       </>)}
     </div>
   );
@@ -2056,7 +2092,7 @@ function CalendarView({ projects, onToggleTask, projectIndexMap }) {
         if (t.recur && t.recur.type && t.recur.type !== "none") {
           getRecurOccurrences(t.recur, rangeStart, rangeEnd).forEach(occ => {
             const rs = (t.recurDone || []).includes(occ.start) ? "done" : (t.recurFailed || []).includes(occ.start) ? "failed" : (t.recurDoing || []).includes(occ.start) ? "doing" : "todo";
-            tasks.push({ ...t, done: rs === "done", status: rs, _start: occ.start, _end: occ.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _isRange: occ.start !== occ.end, _recurDate: occ.start, _isRecur: true });
+            tasks.push({ ...t, done: rs === "done", status: rs, _start: occ.start, _end: occ.end, _pName: p.name, _pId: p.id, _pIdx: pIdx, _tIdx: ti, _barColor: bc, _isRange: occ.start !== occ.end, _recurDate: occ.start, _isRecur: true, _baseStatus: taskStatus(t), _baseDone: !!t.done });
           });
         } else {
           const s2 = t.startDate || t.dueDate, e2 = t.dueDate || t.startDate;
@@ -2226,7 +2262,7 @@ function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, o
                   {subsVisible.map((st) => {
                     const sOverdue = !taskIsClosed(st) && isOverdue(st.dueDate);
                     return (
-                      <div key={st.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 0", cursor: "pointer" }} onClick={() => setSubtaskEdit({ task: { ...st, _pName: p.name + " · " + (t.title || "任务"), _pId: p.id, _barColor: color }, parentTaskId: t.id, projectId: p.id })}>
+                      <div key={st.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 0", cursor: "pointer" }} onClick={() => setSubtaskEdit({ task: { ...st, _pName: p.name + " · " + (t.title || "任务"), _pId: p.id, _barColor: color, _recurDate: t._recurDate, _isRecur: t._isRecur, _baseStatus: taskStatus(st), _baseDone: !!st.done }, parentTaskId: t.id, projectId: p.id })}>
                         <TaskStatusIcon task={st} onChange={() => onUpdateProject({ ...p, tasks: p.tasks.map(x => x.id === t.id ? { ...x, subtasks: x.subtasks.map(s => { if (s.id !== st.id) return s; const ns = nextStatus(taskStatus(s)); return { ...s, status: ns, done: ns === "done", clicks: [...(s.clicks || []), { ts: Date.now(), status: ns }] }; }) } : x) })} size={12} />
                         <span style={{ fontSize: 11.5, color: taskIsClosed(st) ? "#adb5bd" : sOverdue ? "#E03131" : "#868e96", textDecoration: taskIsClosed(st) ? "line-through" : "none", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{st.recur && <span style={{ fontSize: 9, marginRight: 3 }}>🔁</span>}{st.title || "未命名子任务"}</span>
                         {st.dueDate && <span style={{ fontSize: 9, color: sOverdue ? "#E03131" : "#ced4da", flexShrink: 0 }}>{new Date(st.dueDate + "T00:00:00").getMonth()+1}/{new Date(st.dueDate + "T00:00:00").getDate()}</span>}
@@ -2256,7 +2292,7 @@ function ProjectOverview({ projects, allProjects, projectIndexMap, onToggleTask,
   const [subtaskEdit, setSubtaskEdit] = useState(null); // { task, parentTaskId, projectId }
   const handleSaveSubtask = (_orig, _new, updatedSubtask) => {
     if (!subtaskEdit) return;
-    const { _pName, _pId, _pIdx, _tIdx, _barColor, ...clean } = updatedSubtask;
+    const { _pName, _pId, _pIdx, _tIdx, _barColor, _recurDate, _isRecur, _baseStatus, _baseDone, ...clean } = updatedSubtask;
     const proj = allProjects.find(p => p.id === subtaskEdit.projectId);
     if (!proj) return;
     onUpdateProject({ ...proj, tasks: proj.tasks.map(t => t.id === subtaskEdit.parentTaskId ? { ...t, subtasks: t.subtasks.map(s => s.id === clean.id ? clean : s) } : t) });
@@ -3061,18 +3097,12 @@ function App() {
   const deleteProject = (id) => { const p = projects.find((x) => x.id === id); if (!p) return; addToTrash("project", p); setProjects(projects.filter((x) => x.id !== id)); };
   const toggleTaskDone = (projId, taskId, recurDate) => setProjects((prev) => prev.map((p) => p.id !== projId ? p : { ...p, tasks: p.tasks.map((t) => {
     if (t.id !== taskId) return t;
-    const now = Date.now();
     if (recurDate) {
-      const rd = t.recurDone || []; const rg = t.recurDoing || []; const rf = t.recurFailed || [];
-      const cur = rd.includes(recurDate) ? "done" : rg.includes(recurDate) ? "doing" : rf.includes(recurDate) ? "failed" : "todo";
+      const cur = statusForRecurDate(t, recurDate);
       const ns = nextStatus(cur);
-      const clicks = [...(t.clicks || []), { ts: now, status: ns, recurDate }];
-      return { ...t,
-        recurDone: ns === "done" ? [...rd.filter(d => d !== recurDate), recurDate] : rd.filter(d => d !== recurDate),
-        recurDoing: ns === "doing" ? [...rg.filter(d => d !== recurDate), recurDate] : rg.filter(d => d !== recurDate),
-        recurFailed: ns === "failed" ? [...rf.filter(d => d !== recurDate), recurDate] : rf.filter(d => d !== recurDate),
-        clicks };
+      return updateRecurStatusBuckets(t, recurDate, ns);
     }
+    const now = Date.now();
     const ns = nextStatus(taskStatus(t));
     const clicks = [...(t.clicks || []), { ts: now, status: ns }];
     return { ...t, status: ns, done: ns === "done", clicks };
