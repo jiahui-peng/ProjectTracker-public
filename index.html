@@ -3003,12 +3003,12 @@ function CollectionBox({ box, onChange, onDelete }) {
                 </div>
               </div>
             ) : (
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+              <div onClick={() => setEditingItem(it.id)} style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
                 <span style={{ fontSize: 11, color: "#adb5bd", minWidth: 36, paddingTop: 2, fontVariantNumeric: "tabular-nums" }}>{fmtDate(it.createdAt)}</span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     <span style={{ fontSize: 13, color: "#212529", fontWeight: 500, wordBreak: "break-word" }}>{it.title || (getItemLinks(it)[0] || "未命名")}</span>
-                    {getItemLinks(it).map((lnk, i) => <LinkBadge key={i} url={lnk} />)}
+                    {getItemLinks(it).map((lnk, i) => <span key={i} onClick={e => e.stopPropagation()}><LinkBadge url={lnk} /></span>)}
                   </div>
                   {it.note && (
                     <div style={{ marginTop: 3 }}>
@@ -3017,11 +3017,10 @@ function CollectionBox({ box, onChange, onDelete }) {
                       ) : (
                         <div style={{ fontSize: 11, color: "#adb5bd", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.note}</div>
                       )}
-                      <button onClick={() => setExpanded(prev => ({ ...prev, [it.id]: !isOpen }))} style={{ background: "none", border: "none", cursor: "pointer", padding: "2px 0", fontSize: 10, color: "#ced4da", fontFamily: "inherit" }}>{isOpen ? "收起" : "展开"}</button>
+                      <button onClick={e => { e.stopPropagation(); setExpanded(prev => ({ ...prev, [it.id]: !isOpen })); }} style={{ background: "none", border: "none", cursor: "pointer", padding: "2px 0", fontSize: 10, color: "#ced4da", fontFamily: "inherit" }}>{isOpen ? "收起" : "展开"}</button>
                     </div>
                   )}
                 </div>
-                <button onClick={() => setEditingItem(it.id)} title="编辑" style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2, display: "flex", fontSize: 11, fontFamily: "inherit" }} onMouseEnter={e => e.currentTarget.style.color = "#868e96"} onMouseLeave={e => e.currentTarget.style.color = "#ced4da"}>编辑</button>
               </div>
             )}
           </div>
