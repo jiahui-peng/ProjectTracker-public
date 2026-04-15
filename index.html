@@ -2346,8 +2346,8 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
               <div style={{ fontSize: 13, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.taskTitle || "未命名任务"}{c.recurDate && <span style={{ fontSize: 10, color: "#adb5bd", marginLeft: 6 }}>🔁 {c.recurDate}</span>}</div>
               <div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{c.projectName || "未命名"}{c.parentTitle ? ` · ${c.parentTitle}` : ""}</div>
             </div>
-            <span style={{ fontSize: 10, fontWeight: 600, color: c.status === "done" ? "#2B8A3E" : "#F08C00", padding: "2px 8px", background: c.status === "done" ? "#2B8A3E15" : "#F08C0015", borderRadius: 3 }}>{c.status === "done" ? "已完成" : "完成中"}</span>
-            <span style={{ fontSize: 10, color: "#adb5bd", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{fmtT(c.ts)}</span>
+            <span style={{ fontSize: 10, fontWeight: 600, color: c.status === "done" ? "#2B8A3E" : "#F08C00", padding: "2px 0", background: c.status === "done" ? "#2B8A3E15" : "#F08C0015", borderRadius: 3, flexShrink: 0, width: 44, textAlign: "center", boxSizing: "border-box" }}>{c.status === "done" ? "已完成" : "完成中"}</span>
+            <span style={{ fontSize: 10, color: "#adb5bd", flexShrink: 0, fontVariantNumeric: "tabular-nums", width: 36, textAlign: "right" }}>{fmtT(c.ts)}</span>
           </div>
         ))}
       </div>
