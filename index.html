@@ -1180,7 +1180,7 @@ function NoteButton({ item, onUpdate, size = 14 }) {
 
 function SubtaskRow({ subtask, onUpdate, onDelete }) {
   const isDone = taskIsDone(subtask);
-  return (<div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0 4px 28px" }}><TaskStatusIcon task={subtask} onChange={() => { const ns = nextStatus(taskStatus(subtask)); onUpdate({ ...subtask, status: ns, done: ns === "done" }); }} size={14} /><input value={subtask.title} onChange={(e) => onUpdate({ ...subtask, title: e.target.value })} placeholder="子任务…" style={{ flex: 1, border: "none", outline: "none", fontSize: 13, background: "transparent", textDecoration: isDone ? "line-through" : "none", color: isDone ? "#adb5bd" : "#212529", fontFamily: "inherit" }} /><NoteButton item={subtask} onUpdate={onUpdate} size={12} /><button onClick={onDelete} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><Trash size={13} /></button></div>);
+  return (<div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0 4px 28px" }}><TaskStatusIcon task={subtask} onChange={() => { const ns = nextStatus(taskStatus(subtask)); onUpdate({ ...subtask, status: ns, done: ns === "done", clicks: [...(subtask.clicks || []), { ts: Date.now(), status: ns }] }); }} size={14} /><input value={subtask.title} onChange={(e) => onUpdate({ ...subtask, title: e.target.value })} placeholder="子任务…" style={{ flex: 1, border: "none", outline: "none", fontSize: 13, background: "transparent", textDecoration: isDone ? "line-through" : "none", color: isDone ? "#adb5bd" : "#212529", fontFamily: "inherit" }} /><NoteButton item={subtask} onUpdate={onUpdate} size={12} /><button onClick={onDelete} style={{ background: "none", border: "none", cursor: "pointer", color: "#ced4da", padding: 2 }}><Trash size={13} /></button></div>);
 }
 
 function resolveTaskColor(task, projHue, taskIdx, projSat, projLit) { return task.color || getProjectColor(projHue, projSat, projLit); }
@@ -1207,7 +1207,7 @@ function TaskRow({ task, onUpdate, onDelete, barColor, projHue, onDragStart, onD
     >
       <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
         <div style={{ paddingTop: 3, color: "#ced4da", cursor: "grab" }}><GripIcon size={14} /></div>
-        <div style={{ paddingTop: 1 }}><TaskStatusIcon task={task} onChange={() => { const ns = nextStatus(taskStatus(task)); onUpdate({ ...task, status: ns, done: ns === "done" }); }} /></div>
+        <div style={{ paddingTop: 1 }}><TaskStatusIcon task={task} onChange={() => { const ns = nextStatus(taskStatus(task)); onUpdate({ ...task, status: ns, done: ns === "done", clicks: [...(task.clicks || []), { ts: Date.now(), status: ns }] }); }} /></div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <div style={{ position: "relative" }}>
@@ -1823,7 +1823,7 @@ function TaskListView({ projects, projectIndexMap, onToggleTask, onAddTask, task
               const sOverdue = !taskIsDone(st) && isOverdue(st.dueDate);
               return (
                 <div key={st.id} onClick={(e) => { e.stopPropagation(); setSubtaskEdit({ task: { ...st, _pName: t._pName + " · " + (t.title || "任务"), _pId: t._pId, _barColor: t._barColor }, parentTaskId: t.id, projectId: t._pId }); }} style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 0", cursor: "pointer" }}>
-                  <TaskStatusIcon task={st} onChange={() => { const proj = projects.find(pr => pr.id === t._pId); if (!proj) return; const parentTask = proj.tasks.find(tk => tk.id === t.id); if (!parentTask) return; const newSubs = parentTask.subtasks.map(s => s.id === st.id ? { ...s, status: nextStatus(taskStatus(s)), done: nextStatus(taskStatus(s)) === "done" } : s); onSaveTask(t._pId, t._pId, { ...parentTask, subtasks: newSubs }); }} size={12} />
+                  <TaskStatusIcon task={st} onChange={() => { const proj = projects.find(pr => pr.id === t._pId); if (!proj) return; const parentTask = proj.tasks.find(tk => tk.id === t.id); if (!parentTask) return; const newSubs = parentTask.subtasks.map(s => { if (s.id !== st.id) return s; const ns = nextStatus(taskStatus(s)); return { ...s, status: ns, done: ns === "done", clicks: [...(s.clicks || []), { ts: Date.now(), status: ns }] }; }); onSaveTask(t._pId, t._pId, { ...parentTask, subtasks: newSubs }); }} size={12} />
                   <span style={{ fontSize: 11.5, color: taskIsDone(st) ? "#adb5bd" : sOverdue ? "#E03131" : "#868e96", textDecoration: taskIsDone(st) ? "line-through" : "none", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{st.recur && <span style={{ fontSize: 9, marginRight: 3 }}>🔁</span>}{st.title || "未命名子任务"}</span>
                   {st.dueDate && <span style={{ fontSize: 9, color: sOverdue ? "#E03131" : "#ced4da", flexShrink: 0 }}>{new Date(st.dueDate + "T00:00:00").getMonth()+1}/{new Date(st.dueDate + "T00:00:00").getDate()}</span>}
                   <div onClick={e => e.stopPropagation()} style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
@@ -2079,7 +2079,7 @@ function ProjectOverviewCard({ p, realIdx, pIdx, allProjects, projectIndexMap, o
                     const sOverdue = !taskIsDone(st) && isOverdue(st.dueDate);
                     return (
                       <div key={st.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 0", cursor: "pointer" }} onClick={() => setSubtaskEdit({ task: { ...st, _pName: p.name + " · " + (t.title || "任务"), _pId: p.id, _barColor: color }, parentTaskId: t.id, projectId: p.id })}>
-                        <TaskStatusIcon task={st} onChange={() => onUpdateProject({ ...p, tasks: p.tasks.map(x => x.id === t.id ? { ...x, subtasks: x.subtasks.map(s => s.id === st.id ? { ...s, status: nextStatus(taskStatus(s)), done: nextStatus(taskStatus(s)) === "done" } : s) } : x) })} size={12} />
+                        <TaskStatusIcon task={st} onChange={() => onUpdateProject({ ...p, tasks: p.tasks.map(x => x.id === t.id ? { ...x, subtasks: x.subtasks.map(s => { if (s.id !== st.id) return s; const ns = nextStatus(taskStatus(s)); return { ...s, status: ns, done: ns === "done", clicks: [...(s.clicks || []), { ts: Date.now(), status: ns }] }; }) } : x) })} size={12} />
                         <span style={{ fontSize: 11.5, color: taskIsDone(st) ? "#adb5bd" : sOverdue ? "#E03131" : "#868e96", textDecoration: taskIsDone(st) ? "line-through" : "none", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{st.recur && <span style={{ fontSize: 9, marginRight: 3 }}>🔁</span>}{st.title || "未命名子任务"}</span>
                         {st.dueDate && <span style={{ fontSize: 9, color: sOverdue ? "#E03131" : "#ced4da", flexShrink: 0 }}>{new Date(st.dueDate + "T00:00:00").getMonth()+1}/{new Date(st.dueDate + "T00:00:00").getDate()}</span>}
                       </div>
