@@ -2349,7 +2349,7 @@ const PT_FREE_MSGS = [
 ];
 
 // ─── Stats View (Interactive SVG Vine Garden) ───
-function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge, todayBaseline }) {
+function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }) {
   const [refreshTick, setRefreshTick] = useState(0);
   const [statsTab, setStatsTab] = useState("today");
   const [dayDate, setDayDate] = useState(toDS(new Date()));
@@ -2483,33 +2483,35 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge, 
   };
   const dayClicks = useMemo(() => allClicks.filter(c => toDS(new Date(c.ts)) === dayDate), [allClicks, dayDate]);
 
-  // Snapshot-diff based today activity: compare current leaf statuses against today's baseline.
-  // Leaves = subtasks if parent has subtasks, otherwise the task itself.
-  // Leaves absent from baseline are treated as "todo" (未完成) — they didn't exist at baseline time.
+  // Today's diff: compare current leaf status against its status at today's midnight,
+  // derived from clicks history (last click before 00:00 today). Tasks with no prior click
+  // are treated as "todo" at midnight.
   const todayDiffs = useMemo(() => {
-    const base = (todayBaseline && todayBaseline.states) || {};
+    const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+    const todayStart = midnight.getTime();
+    const statusAtMidnight = (item) => {
+      const prev = (item.clicks || []).filter(c => c.ts < todayStart && !c.recurDate);
+      if (prev.length === 0) return "todo";
+      prev.sort((a, b) => a.ts - b.ts);
+      return prev[prev.length - 1].status;
+    };
     const out = [];
     projects.forEach(p => {
       const pIdx = projectIndexMap[p.id] ?? 0;
-      const pHue = projectHueOf(p, pIdx);
-      const pSat = projectSatOf(p);
-      const pLit = projectLitOf(p);
-      const pColor = getProjectColor(pHue, pSat, pLit);
-      const push = (key, item, parentTitle) => {
+      const pColor = getProjectColor(projectHueOf(p, pIdx), projectSatOf(p), projectLitOf(p));
+      const push = (item, parentTitle) => {
         const cur = taskStatus(item);
-        const before = base[key] !== undefined ? base[key] : "todo";
-        if (cur !== before) {
-          out.push({ key, before, status: cur, taskTitle: item.title, parentTitle, projectName: p.name, projectColor: pColor });
-        }
+        const before = statusAtMidnight(item);
+        if (cur !== before) out.push({ before, status: cur, taskTitle: item.title, parentTitle, projectName: p.name, projectColor: pColor });
       };
       p.tasks.forEach(t => {
         const subs = t.subtasks || [];
-        if (subs.length > 0) subs.forEach(s => push(`s:${p.id}:${t.id}:${s.id}`, s, t.title));
-        else push(`t:${p.id}:${t.id}`, t, "");
+        if (subs.length > 0) subs.forEach(s => push(s, t.title));
+        else push(t, "");
       });
     });
     return out;
-  }, [projects, projectIndexMap, todayBaseline, refreshTick]);
+  }, [projects, projectIndexMap, refreshTick]);
   const weekClicks = useMemo(() => {
     if (!weekDate) return [];
     const { monday, sunday } = weekRangeOf(new Date(weekDate + "T00:00:00"));
@@ -2616,7 +2618,7 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge, 
                   ))}
                 </div>
               )}
-              {todayBaseline && todayBaseline.date === todayStr && <div style={{ fontSize: 10, color: "#ced4da", marginTop: 10, textAlign: "center" }}>基线: {Object.keys(todayBaseline.states || {}).length} 个任务 · 今日 {todayStr}</div>}
+              <div style={{ fontSize: 10, color: "#ced4da", marginTop: 10, textAlign: "center" }}>基线 = 今天 00:00 的状态（从 clicks 历史推算）</div>
             </>
           ) : (
             <>
@@ -2994,7 +2996,6 @@ function App() {
   const [gardenChargesUsed, setGardenChargesUsed] = useState(0);
   const [focusNotes, setFocusNotes] = useState([]);
   const [collections, setCollections] = useState([]);
-  const [todayBaseline, setTodayBaseline] = useState(null);
 
   useEffect(() => { Promise.resolve(loadData()).then((data) => {
     if (data?.projects) {
@@ -3018,7 +3019,6 @@ function App() {
     if (typeof data?.gardenChargesUsed === "number") setGardenChargesUsed(data.gardenChargesUsed);
     if (data?.focusNotes) setFocusNotes(data.focusNotes);
     if (Array.isArray(data?.collections)) setCollections(data.collections);
-    if (data?.todayBaseline && typeof data.todayBaseline === "object") setTodayBaseline(data.todayBaseline);
     const merged = { ...DEFAULT_SETTINGS, ...(data?.settings || {}) };
     // Migrate old view keys to new ones
     if (["today", "week", "alltasks"].includes(merged.defaultView)) merged.defaultView = "tasks";
@@ -3026,7 +3026,7 @@ function App() {
     setView(merged.defaultView);
     setLoading(false);
   }); }, []);
-  useEffect(() => { if (!loading) saveData({ projects, trash, settings, taskCustomOrder, taskSortBy, taskSortByVersion: TASK_SORT_PREFS_VERSION, focusMemo, gardenChargesUsed, focusNotes, collections, todayBaseline }); }, [projects, trash, settings, taskCustomOrder, taskSortBy, focusMemo, gardenChargesUsed, focusNotes, collections, todayBaseline, loading]);
+  useEffect(() => { if (!loading) saveData({ projects, trash, settings, taskCustomOrder, taskSortBy, taskSortByVersion: TASK_SORT_PREFS_VERSION, focusMemo, gardenChargesUsed, focusNotes, collections }); }, [projects, trash, settings, taskCustomOrder, taskSortBy, focusMemo, gardenChargesUsed, focusNotes, collections, loading]);
   useEffect(() => {
     const dark = settings.theme === "dark";
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -3037,19 +3037,8 @@ function App() {
     if (statusMeta) statusMeta.setAttribute("content", dark ? "black-translucent" : "default");
   }, [settings.theme]);
 
-  // Auto-snapshot today's baseline on day rollover or first time.
-  useEffect(() => {
-    if (loading) return;
-    const today = toDS(new Date());
-    if (todayBaseline && todayBaseline.date === today) return;
-    const snap = {};
-    projects.forEach(p => p.tasks.forEach(t => {
-      const subs = t.subtasks || [];
-      if (subs.length > 0) subs.forEach(s => { snap[`s:${p.id}:${t.id}:${s.id}`] = taskStatus(s); });
-      else snap[`t:${p.id}:${t.id}`] = taskStatus(t);
-    }));
-    setTodayBaseline({ date: today, states: snap });
-  }, [loading, todayBaseline?.date]);
+  // Note: today's baseline is derived from clicks history (last click before midnight),
+  // not a one-shot snapshot. This is correct across app restarts / tab open over midnight.
 
   const projectIndexMap = useMemo(() => { const m = {}; projects.forEach((p, i) => { m[p.id] = i; }); return m; }, [projects]);
   const addToTrash = (type, item, projectId, projectName) => setTrash((prev) => [{ _trashId: uid(), type, item, projectId, projectName, deletedAt: Date.now() }, ...prev]);
@@ -3236,7 +3225,7 @@ function App() {
         {projects.length === 0 && <div style={{ textAlign: "center", padding: "60px 0", color: "#adb5bd" }}><div style={{ fontSize: 40, marginBottom: 12 }}>□</div><p style={{ fontSize: 14, margin: 0 }}>还没有项目</p><p style={{ fontSize: 12, marginTop: 4 }}>点击下方按钮开始</p></div>}
         <button onClick={addProject} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", padding: "14px 0", background: "#343a40", color: "#fff", border: "none", borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: "pointer", transition: "background 0.15s", fontFamily: "inherit", marginTop: 8 }} onMouseEnter={(e) => (e.currentTarget.style.background = "#212529")} onMouseLeave={(e) => (e.currentTarget.style.background = "#343a40")}><Plus size={16} /> 新建项目</button>
       </>) : view === "stats" ? (
-        <StatsView projects={projects} projectIndexMap={projectIndexMap} gardenChargesUsed={gardenChargesUsed} onUseCharge={() => setGardenChargesUsed(n => n + 1)} todayBaseline={todayBaseline} />
+        <StatsView projects={projects} projectIndexMap={projectIndexMap} gardenChargesUsed={gardenChargesUsed} onUseCharge={() => setGardenChargesUsed(n => n + 1)} />
       ) : (
         <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} taskSortBy={taskSortBy} onSaveSortBy={(m, sb) => setTaskSortBy(prev => ({ ...prev, [m]: sb }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||40}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onTrashSubtask={trashSubtask} />
       )}
