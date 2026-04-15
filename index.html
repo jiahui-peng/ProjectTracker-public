@@ -1104,7 +1104,7 @@ function getRecurOccurrences(recur, rangeStart, rangeEnd) {
 }
 const emptySubtask = () => ({ id: uid(), title: "", done: false, status: "todo", priority: "medium", startDate: "", dueDate: "", tags: [], color: "", note: "", recur: null, recurDone: [], recurDoing: [], recurFailed: [] });
 const emptyCollection = () => ({ id: uid(), title: "", items: [], createdAt: Date.now(), colorIdx: 0 });
-const emptyCollectionItem = () => ({ id: uid(), title: "", link: "", note: "", createdAt: Date.now() });
+const emptyCollectionItem = () => ({ id: uid(), title: "", links: [], note: "", createdAt: Date.now() });
 
 // ─── Default Settings ───
 const DEFAULT_SETTINGS = { showCompleted: true, completedToBottom: true, autoCollapseCompleted: false, defaultView: "tasks", theme: "light" };
@@ -2909,22 +2909,58 @@ function SettingsPanel({ settings, onChange, onClose }) {
 }
 
 // ─── Collections View (积累) ───
+function detectLinkProvider(url) {
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    if (h.includes("chatgpt.com") || h.includes("openai.com")) return "gpt";
+    if (h.includes("claude.ai") || h.includes("anthropic.com")) return "claude";
+    if (h.includes("gemini.google.com") || h.includes("bard.google.com") || h.includes("aistudio.google.com")) return "gemini";
+    if (h.includes("notebooklm")) return "notebooklm";
+    if (h.includes("biomni")) return "biomni";
+  } catch (e) {}
+  return null;
+}
+const LINK_PROVIDERS = {
+  gpt:        { bg: "#10A37F", label: "G", title: "ChatGPT" },
+  claude:     { bg: "#C97A55", label: "C", title: "Claude" },
+  gemini:     { bg: "#4285F4", label: "✦", title: "Gemini" },
+  notebooklm: { bg: "#8B5CF6", label: "N", title: "NotebookLM" },
+  biomni:     { bg: "#0D9488", label: "B", title: "Biomni" },
+};
+function LinkBadge({ url }) {
+  const p = detectLinkProvider(url);
+  const cfg = p && LINK_PROVIDERS[p];
+  const common = { marginRight: 4, display: "inline-flex", alignItems: "center", justifyContent: "center", textDecoration: "none", verticalAlign: "middle" };
+  if (!cfg) {
+    return <a href={url} target="_blank" rel="noopener noreferrer" title={url} style={{ ...common, fontSize: 14, width: 18, height: 18 }}>🔗</a>;
+  }
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" title={`${cfg.title} · ${url}`} style={{ ...common, width: 18, height: 18, borderRadius: "50%", background: cfg.bg, color: "#fff", fontSize: 10, fontWeight: 700, fontFamily: "system-ui, -apple-system, sans-serif" }}>{cfg.label}</a>
+  );
+}
+function getItemLinks(it) {
+  if (Array.isArray(it.links)) return it.links.filter(Boolean);
+  if (it.link) return [it.link];
+  return [];
+}
+
 function CollectionBox({ box, onChange, onDelete }) {
   const [adding, setAdding] = useState(false);
   const [newTitle, setNewTitle] = useState("");
-  const [newLink, setNewLink] = useState("");
+  const [newLinks, setNewLinks] = useState([""]);
   const [newNote, setNewNote] = useState("");
   const [expanded, setExpanded] = useState({});
   const [editingItem, setEditingItem] = useState(null);
   const items = box.items || [];
 
   const submitNew = () => {
-    if (!newTitle.trim() && !newLink.trim()) return;
-    const item = { ...emptyCollectionItem(), title: newTitle.trim(), link: newLink.trim(), note: newNote.trim() };
+    const cleanLinks = newLinks.map(l => l.trim()).filter(Boolean);
+    if (!newTitle.trim() && cleanLinks.length === 0) return;
+    const item = { ...emptyCollectionItem(), title: newTitle.trim(), links: cleanLinks, note: newNote.trim() };
     onChange({ ...box, items: [item, ...items] });
-    setNewTitle(""); setNewLink(""); setNewNote(""); setAdding(false);
+    setNewTitle(""); setNewLinks([""]); setNewNote(""); setAdding(false);
   };
-  const cancelNew = () => { setNewTitle(""); setNewLink(""); setNewNote(""); setAdding(false); };
+  const cancelNew = () => { setNewTitle(""); setNewLinks([""]); setNewNote(""); setAdding(false); };
   const updateItem = (id, patch) => onChange({ ...box, items: items.map(it => it.id === id ? { ...it, ...patch } : it) });
   const deleteItem = (id) => onChange({ ...box, items: items.filter(it => it.id !== id) });
   const fmtDate = (ts) => { const d = new Date(ts); return `${d.getMonth()+1}/${d.getDate()}`; };
@@ -2952,7 +2988,14 @@ function CollectionBox({ box, onChange, onDelete }) {
             {isEdit ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <input value={it.title} onChange={e => updateItem(it.id, { title: e.target.value })} placeholder="标题" style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "4px 8px", fontSize: 13, outline: "none", fontFamily: "inherit" }} />
-                <input value={it.link} onChange={e => updateItem(it.id, { link: e.target.value })} placeholder="链接 (https://…)" style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "4px 8px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057" }} />
+                {getItemLinks(it).length === 0 && <div style={{ fontSize: 10, color: "#adb5bd" }}>暂无链接</div>}
+                {(it.links || (it.link ? [it.link] : [])).map((lnk, i, arr) => (
+                  <div key={i} style={{ display: "flex", gap: 4 }}>
+                    <input value={lnk} onChange={e => { const next = [...arr]; next[i] = e.target.value; updateItem(it.id, { links: next, link: undefined }); }} placeholder="链接 (https://…)" style={{ flex: 1, border: "1px solid #e9ecef", borderRadius: 4, padding: "4px 8px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057" }} />
+                    <button onClick={() => { const next = arr.filter((_, j) => j !== i); updateItem(it.id, { links: next, link: undefined }); }} title="删除此链接" style={{ background: "none", border: "1px solid #e9ecef", color: "#868e96", borderRadius: 4, padding: "0 8px", fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>×</button>
+                  </div>
+                ))}
+                <button onClick={() => { const cur = it.links || (it.link ? [it.link] : []); updateItem(it.id, { links: [...cur, ""], link: undefined }); }} style={{ background: "none", border: "1px dashed #dee2e6", borderRadius: 4, color: "#868e96", padding: "3px 0", fontSize: 11, cursor: "pointer", fontFamily: "inherit" }}>+ 链接</button>
                 <textarea value={it.note} onChange={e => updateItem(it.id, { note: e.target.value })} placeholder="备注…" rows={2} style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "4px 8px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057", resize: "vertical" }} />
                 <div style={{ display: "flex", gap: 6 }}>
                   <button onClick={() => setEditingItem(null)} style={{ background: "#343a40", color: "#fff", border: "none", borderRadius: 4, padding: "4px 12px", fontSize: 11, cursor: "pointer", fontFamily: "inherit" }}>完成</button>
@@ -2963,11 +3006,10 @@ function CollectionBox({ box, onChange, onDelete }) {
               <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
                 <span style={{ fontSize: 11, color: "#adb5bd", minWidth: 36, paddingTop: 2, fontVariantNumeric: "tabular-nums" }}>{fmtDate(it.createdAt)}</span>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  {it.link ? (
-                    <a href={it.link} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, color: "#1c7ed6", textDecoration: "none", fontWeight: 500, wordBreak: "break-word" }} onMouseEnter={e => e.currentTarget.style.textDecoration = "underline"} onMouseLeave={e => e.currentTarget.style.textDecoration = "none"}>{it.title || it.link}</a>
-                  ) : (
-                    <span style={{ fontSize: 13, color: "#212529", fontWeight: 500 }}>{it.title || "未命名"}</span>
-                  )}
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 13, color: "#212529", fontWeight: 500, wordBreak: "break-word" }}>{it.title || (getItemLinks(it)[0] || "未命名")}</span>
+                    {getItemLinks(it).map((lnk, i) => <LinkBadge key={i} url={lnk} />)}
+                  </div>
                   {it.note && (
                     <div style={{ marginTop: 3 }}>
                       {isOpen ? (
@@ -2988,7 +3030,13 @@ function CollectionBox({ box, onChange, onDelete }) {
       {adding ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10, padding: "10px", background: "rgba(255,255,255,0.5)", borderRadius: 6 }}>
           <input autoFocus value={newTitle} onChange={e => setNewTitle(e.target.value)} placeholder="标题" style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "6px 10px", fontSize: 13, outline: "none", fontFamily: "inherit" }} />
-          <input value={newLink} onChange={e => setNewLink(e.target.value)} placeholder="链接 (https://…)" style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "6px 10px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057" }} />
+          {newLinks.map((lnk, i) => (
+            <div key={i} style={{ display: "flex", gap: 4 }}>
+              <input value={lnk} onChange={e => { const next = [...newLinks]; next[i] = e.target.value; setNewLinks(next); }} placeholder="链接 (https://…)" style={{ flex: 1, border: "1px solid #e9ecef", borderRadius: 4, padding: "6px 10px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057" }} />
+              {newLinks.length > 1 && <button onClick={() => setNewLinks(newLinks.filter((_, j) => j !== i))} title="删除此链接" style={{ background: "none", border: "1px solid #e9ecef", color: "#868e96", borderRadius: 4, padding: "0 8px", fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>×</button>}
+            </div>
+          ))}
+          <button onClick={() => setNewLinks([...newLinks, ""])} style={{ background: "none", border: "1px dashed #dee2e6", borderRadius: 4, color: "#868e96", padding: "3px 0", fontSize: 11, cursor: "pointer", fontFamily: "inherit" }}>+ 链接</button>
           <textarea value={newNote} onChange={e => setNewNote(e.target.value)} placeholder="备注…" rows={2} style={{ border: "1px solid #e9ecef", borderRadius: 4, padding: "6px 10px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057", resize: "vertical" }} />
           <div style={{ display: "flex", gap: 6 }}>
             <button onClick={submitNew} style={{ background: "#343a40", color: "#fff", border: "none", borderRadius: 4, padding: "5px 14px", fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>添加</button>
