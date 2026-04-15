@@ -2,21 +2,40 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>嘟嘟の苗圃</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" id="pt-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="嘟嘟の苗圃">
 <meta name="theme-color" id="pt-theme-color" content="#ffffff">
+<meta name="color-scheme" content="light dark">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.json">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+  (function() {
+    const DATA_KEY = "project-tracker-data";
+    const DARK_BG = "#1a1a1a";
+    const LIGHT_BG = "#ffffff";
+    let dark = false;
+    try {
+      const raw = localStorage.getItem(DATA_KEY);
+      if (raw) dark = JSON.parse(raw)?.settings?.theme === "dark";
+    } catch {}
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.documentElement.style.backgroundColor = dark ? DARK_BG : LIGHT_BG;
+    const themeMeta = document.getElementById("pt-theme-color");
+    if (themeMeta) themeMeta.setAttribute("content", dark ? DARK_BG : LIGHT_BG);
+    const statusBarMeta = document.getElementById("pt-status-bar-style");
+    if (statusBarMeta) statusBarMeta.setAttribute("content", dark ? "black-translucent" : "default");
+  })();
+</script>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { overscroll-behavior: none; }
-  body { font-family: 'DM Sans', 'Noto Sans SC', sans-serif; background: #fff; -webkit-font-smoothing: antialiased; }
-  #root { min-height: 100vh; }
+  html, body { overscroll-behavior: none; background: #fff; }
+  body { min-height: 100vh; font-family: 'DM Sans', 'Noto Sans SC', sans-serif; background: inherit; -webkit-font-smoothing: antialiased; }
+  #root { min-height: 100vh; background: inherit; }
   .drag-over { outline: 2px dashed #868e96 !important; outline-offset: -2px; }
   .drag-insert-before { box-shadow: 0 -3px 0 0 #343a40 !important; }
   .drag-insert-after { box-shadow: 0 3px 0 0 #343a40 !important; }
@@ -44,7 +63,7 @@
   .pt-login-err { color: #E03131; font-size: 13px; min-height: 18px; }
 
   /* ─── Floating auth bar ─── */
-  #pt-auth-bar { position: fixed; top: 12px; right: 12px; display: flex; gap: 6px; z-index: 9999; align-items: center; }
+  #pt-auth-bar { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: 12px; display: flex; gap: 6px; z-index: 9999; align-items: center; }
   #pt-auth-bar button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid #dee2e6; background: rgba(255,255,255,0.9); backdrop-filter: blur(8px); cursor: pointer; font-size: 14px; display: flex; align-items: center; justify-content: center; color: #495057; transition: all .15s; padding: 0; }
   #pt-auth-bar button:hover { background: #1a1a1a; color: #fff; border-color: #1a1a1a; }
   #pt-sync-dot { width: 8px; height: 8px; border-radius: 50%; background: #adb5bd; transition: background .2s; margin-right: 2px; }
@@ -142,13 +161,13 @@
 
   /* ─── Mobile (portrait) ─── */
   @media (max-width: 600px) {
-    #pt-auth-bar { top: 18px; right: 10px; }
+    #pt-auth-bar { top: calc(18px + env(safe-area-inset-top, 0px)); right: 10px; }
     #pt-auth-bar button { width: 26px; height: 26px; font-size: 11px; border-radius: 6px; }
     .pt-app-header { flex-direction: column !important; align-items: stretch !important; gap: 12px !important; }
     .pt-app-header-right { width: 100% !important; }
     .pt-app-tabs { flex: 1; }
     .pt-app-tabs button { flex: 1; justify-content: center !important; padding: 7px 4px !important; font-size: 12px !important; gap: 4px !important; }
-    .pt-app-wrap { padding: 16px 12px 80px !important; }
+    .pt-app-wrap { padding: calc(16px + env(safe-area-inset-top, 0px)) 12px calc(80px + env(safe-area-inset-bottom, 0px)) !important; }
     .pt-app-wrap h1 { font-size: 22px !important; }
     .pt-app-wrap .pt-subtitle { font-size: 12px !important; }
   }
@@ -2840,8 +2859,11 @@ function App() {
   useEffect(() => {
     const dark = settings.theme === "dark";
     document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.documentElement.style.backgroundColor = dark ? "#1a1a1a" : "#ffffff";
     const meta = document.getElementById("pt-theme-color");
     if (meta) meta.setAttribute("content", dark ? "#1a1a1a" : "#ffffff");
+    const statusMeta = document.getElementById("pt-status-bar-style");
+    if (statusMeta) statusMeta.setAttribute("content", dark ? "black-translucent" : "default");
   }, [settings.theme]);
 
   const projectIndexMap = useMemo(() => { const m = {}; projects.forEach((p, i) => { m[p.id] = i; }); return m; }, [projects]);
@@ -2990,7 +3012,7 @@ function App() {
   ];
 
   return (
-    <div ref={appWrapRef} className="pt-app-wrap" style={{ fontFamily: "'DM Sans', 'Noto Sans SC', sans-serif", maxWidth: 760, margin: "0 auto", padding: "32px 20px 80px", minHeight: "100vh", color: "#212529" }}>
+    <div ref={appWrapRef} className="pt-app-wrap" style={{ fontFamily: "'DM Sans', 'Noto Sans SC', sans-serif", maxWidth: 760, margin: "0 auto", padding: "calc(32px + env(safe-area-inset-top, 0px)) 20px calc(80px + env(safe-area-inset-bottom, 0px))", minHeight: "100vh", color: "#212529" }}>
       <div className="pt-app-header" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 24 }}>
         <div><h1 style={{ fontSize: 28, fontWeight: 700, margin: 0, letterSpacing: -0.5 }}>嘟嘟の苗圃</h1><p className="pt-subtitle" style={{ fontSize: 13, color: "#868e96", margin: "6px 0 0" }}>{projects.length} 个项目 · {totalDone}/{totalAll} 任务完成</p></div>
         <div className="pt-app-header-right" style={{ display: "flex", alignItems: "center", gap: 8 }}>
