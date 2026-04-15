@@ -2349,7 +2349,8 @@ const PT_FREE_MSGS = [
 ];
 
 // ─── Stats View (Interactive SVG Vine Garden) ───
-function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge, todayBaseline, onResetBaseline }) {
+function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge, todayBaseline }) {
+  const [refreshTick, setRefreshTick] = useState(0);
   const [statsTab, setStatsTab] = useState("today");
   const [dayDate, setDayDate] = useState(toDS(new Date()));
   const [weekDate, setWeekDate] = useState(toDS(new Date()));
@@ -2508,7 +2509,7 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge, 
       });
     });
     return out;
-  }, [projects, projectIndexMap, todayBaseline]);
+  }, [projects, projectIndexMap, todayBaseline, refreshTick]);
   const weekClicks = useMemo(() => {
     if (!weekDate) return [];
     const { monday, sunday } = weekRangeOf(new Date(weekDate + "T00:00:00"));
@@ -2592,7 +2593,7 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge, 
             <input type="date" value={dayDate} onChange={e => setDayDate(e.target.value || todayStr)} max={todayStr} style={{ border: "1px solid #e9ecef", borderRadius: 6, padding: "5px 10px", fontSize: 12, outline: "none", fontFamily: "inherit", color: "#495057" }} />
             <button onClick={() => { const d = new Date(dayDate + "T00:00:00"); d.setDate(d.getDate() + 1); const ns = toDS(d); if (ns <= todayStr) setDayDate(ns); }} title="后一天" style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 5, padding: "4px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center", fontFamily: "inherit" }}><ChevronRight size={12} /></button>
             {dayDate !== todayStr && <button onClick={() => setDayDate(todayStr)} style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 5, padding: "4px 10px", fontSize: 11, color: "#495057", cursor: "pointer", fontFamily: "inherit" }}>今天</button>}
-            {dayDate === todayStr && <button onClick={() => { if (confirm("将当前状态设为今日起点？\n\n此后今日活动会基于这一刻重新对比。")) onResetBaseline && onResetBaseline(); }} title="把当前状态当作今日起点 重新比对" style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 5, padding: "4px 10px", fontSize: 11, color: "#495057", cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 4 }}><RotateCcw size={12} /> 刷新基线</button>}
+            {dayDate === todayStr && <button onClick={() => setRefreshTick(n => n + 1)} title="重新比对当前状态和今日起点" style={{ background: "none", border: "1px solid #dee2e6", borderRadius: 5, padding: "4px 10px", fontSize: 11, color: "#495057", cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 4 }}><RotateCcw size={12} /> 刷新</button>}
           </div>
           {dayDate === todayStr ? (
             <>
@@ -3235,7 +3236,7 @@ function App() {
         {projects.length === 0 && <div style={{ textAlign: "center", padding: "60px 0", color: "#adb5bd" }}><div style={{ fontSize: 40, marginBottom: 12 }}>□</div><p style={{ fontSize: 14, margin: 0 }}>还没有项目</p><p style={{ fontSize: 12, marginTop: 4 }}>点击下方按钮开始</p></div>}
         <button onClick={addProject} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", padding: "14px 0", background: "#343a40", color: "#fff", border: "none", borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: "pointer", transition: "background 0.15s", fontFamily: "inherit", marginTop: 8 }} onMouseEnter={(e) => (e.currentTarget.style.background = "#212529")} onMouseLeave={(e) => (e.currentTarget.style.background = "#343a40")}><Plus size={16} /> 新建项目</button>
       </>) : view === "stats" ? (
-        <StatsView projects={projects} projectIndexMap={projectIndexMap} gardenChargesUsed={gardenChargesUsed} onUseCharge={() => setGardenChargesUsed(n => n + 1)} todayBaseline={todayBaseline} onResetBaseline={() => { const today = toDS(new Date()); const snap = {}; projects.forEach(p => p.tasks.forEach(t => { const subs = t.subtasks || []; if (subs.length > 0) subs.forEach(s => { snap[`s:${p.id}:${t.id}:${s.id}`] = taskStatus(s); }); else snap[`t:${p.id}:${t.id}`] = taskStatus(t); })); setTodayBaseline({ date: today, states: snap }); }} />
+        <StatsView projects={projects} projectIndexMap={projectIndexMap} gardenChargesUsed={gardenChargesUsed} onUseCharge={() => setGardenChargesUsed(n => n + 1)} todayBaseline={todayBaseline} />
       ) : (
         <TaskListView projects={projects} projectIndexMap={projectIndexMap} onToggleTask={toggleTaskDone} taskCustomOrder={taskCustomOrder} onSaveCustomOrder={(m, order) => setTaskCustomOrder(prev => ({ ...prev, [m]: order }))} taskSortBy={taskSortBy} onSaveSortBy={(m, sb) => setTaskSortBy(prev => ({ ...prev, [m]: sb }))} onAddTask={(projId, task, newProjName) => { setProjects(prev => { let updated = [...prev]; let targetId = projId; if (newProjName) { const usedK = new Set(updated.map(p => `${p.hue}-${p.sat||40}-${p.lit||64}`)); const en = PROJECT_PALETTE.find(c => !usedK.has(`${c.h}-${c.s}-${c.l}`)) || PROJECT_PALETTE[updated.length % PROJECT_PALETTE.length]; const np = { ...emptyProject(), hue: en.h, sat: en.s, lit: en.l, name: newProjName }; targetId = np.id; updated = [...updated, np]; } return updated.map(p => p.id === targetId ? { ...p, tasks: [...p.tasks, task] } : p); }); }} onSaveTask={saveTaskEdit} onDeleteTask={deleteTaskFromList} onTrashSubtask={trashSubtask} />
       )}
