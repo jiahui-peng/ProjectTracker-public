@@ -2203,9 +2203,19 @@ const PT_FREE_MSGS = [
 // ─── Stats View (Interactive SVG Vine Garden) ───
 function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }) {
   const [statsTab, setStatsTab] = useState("today");
+  // If a task has subtasks, count its subtasks instead of the task itself.
   const stats = useMemo(() => {
     let total = 0, done = 0, overdue = 0;
-    projects.forEach(p => p.tasks.forEach(t => { total++; if (t.done) done++; else if (isOverdue(t.dueDate)) overdue++; }));
+    projects.forEach(p => p.tasks.forEach(t => {
+      const subs = t.subtasks || [];
+      if (subs.length > 0) {
+        subs.forEach(s => { total++; if (taskIsDone(s)) done++; else if (isOverdue(s.dueDate)) overdue++; });
+      } else {
+        total++;
+        if (t.done) done++;
+        else if (isOverdue(t.dueDate)) overdue++;
+      }
+    }));
     return { total, done, overdue, rate: total > 0 ? Math.round((done / total) * 100) : 0 };
   }, [projects]);
 
@@ -2218,17 +2228,25 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
       const pSat = projectSatOf(p);
       const pLit = projectLitOf(p);
       const pColor = getProjectColor(pHue, pSat, pLit);
-      p.tasks.forEach(t => {
-        // Dedupe per (task + recurDate + day): show only the latest non-todo status change per day
+      const collectClicks = (item, title, parentTitle) => {
+        // Dedupe per (item + recurDate + day): show only the latest non-todo status change per day
         const byBucket = new Map();
-        (t.clicks || []).forEach(c => {
+        (item.clicks || []).forEach(c => {
           if (c.status === "todo") return;
           const dayStr = toDS(new Date(c.ts));
           const key = `${c.recurDate || ""}|${dayStr}`;
           const prev = byBucket.get(key);
           if (!prev || c.ts > prev.ts) byBucket.set(key, c);
         });
-        byBucket.forEach(c => list.push({ ts: c.ts, status: c.status, recurDate: c.recurDate, taskId: t.id, taskTitle: t.title, projectName: p.name, projectColor: pColor }));
+        byBucket.forEach(c => list.push({ ts: c.ts, status: c.status, recurDate: c.recurDate, taskId: item.id, taskTitle: title, parentTitle, projectName: p.name, projectColor: pColor }));
+      };
+      p.tasks.forEach(t => {
+        const subs = t.subtasks || [];
+        if (subs.length > 0) {
+          subs.forEach(s => collectClicks(s, s.title, t.title));
+        } else {
+          collectClicks(t, t.title, "");
+        }
       });
     });
     list.sort((a, b) => b.ts - a.ts);
@@ -2326,7 +2344,7 @@ function StatsView({ projects, projectIndexMap, gardenChargesUsed, onUseCharge }
             <div style={{ width: 8, height: 8, borderRadius: "50%", background: c.projectColor, flexShrink: 0 }} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.taskTitle || "未命名任务"}{c.recurDate && <span style={{ fontSize: 10, color: "#adb5bd", marginLeft: 6 }}>🔁 {c.recurDate}</span>}</div>
-              <div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{c.projectName || "未命名"}</div>
+              <div style={{ fontSize: 10, color: "#adb5bd", marginTop: 1 }}>{c.projectName || "未命名"}{c.parentTitle ? ` · ${c.parentTitle}` : ""}</div>
             </div>
             <span style={{ fontSize: 10, fontWeight: 600, color: c.status === "done" ? "#2B8A3E" : "#F08C00", padding: "2px 8px", background: c.status === "done" ? "#2B8A3E15" : "#F08C0015", borderRadius: 3 }}>{c.status === "done" ? "已完成" : "完成中"}</span>
             <span style={{ fontSize: 10, color: "#adb5bd", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{fmtT(c.ts)}</span>
@@ -2825,7 +2843,16 @@ function App() {
   const permDelete = (trashId) => setTrash((prev) => prev.filter((t) => t._trashId !== trashId));
   const clearTrash = () => setTrash([]);
   const allTasks = projects.flatMap((p) => p.tasks);
-  const totalDone = allTasks.filter((t) => t.done).length, totalAll = allTasks.length;
+  // Header count: if a task has subtasks, count subtasks instead of the task itself.
+  const { totalDone, totalAll } = useMemo(() => {
+    let tAll = 0, tDone = 0;
+    allTasks.forEach(t => {
+      const subs = t.subtasks || [];
+      if (subs.length > 0) { subs.forEach(s => { tAll++; if (taskIsDone(s)) tDone++; }); }
+      else { tAll++; if (t.done) tDone++; }
+    });
+    return { totalDone: tDone, totalAll: tAll };
+  }, [projects]);
   const visibleProjects = useMemo(() => { if (showDoneProj) return projects; return projects.filter((p) => !(p.tasks.length > 0 && p.tasks.every((t) => t.done))); }, [projects, showDoneProj]);
 
   // Project drag handlers — use ref to avoid re-render on drag start
