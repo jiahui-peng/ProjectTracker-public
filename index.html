@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>嘟嘟の苗圃</title>
+<title>我的苗圃</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" id="pt-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="嘟嘟の苗圃">
+<meta name="apple-mobile-web-app-title" content="我的苗圃">
 <meta name="theme-color" id="pt-theme-color" content="#ffffff">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="icon-192.png">
@@ -233,13 +233,13 @@ const PT_PWHASH_KEY = "project-tracker-pwhash";
 const PT_DATA_KEY = "project-tracker-data";
 const PT_TOKEN_KEY = "project-tracker-gh-token";
 const PT_SHA_KEY = "project-tracker-gh-sha";
-const PT_DEFAULT_HASH = "19e9f4d83e464a8c704905c8ee8705e8420950940706b614b1499ab4158f2183";
+const PT_DEFAULT_HASH = "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8"; // password
 
 // ─── Cloud sync (GitHub Contents API) ───
 // Data lives in the `db` branch of the same repo as `data.json`. The branch is
 // NOT served by GitHub Pages, and the repo is private, so the only way to read
 // `data.json` is via the GitHub API with a valid PAT. No data ships in main.
-const PT_REPO = "jiahui-peng/ProjectTracker";
+const PT_REPO = "YOUR-USERNAME/ProjectTracker";  // ← Replace with your GitHub username/repo
 const PT_DATA_BRANCH = "db";
 const PT_DATA_FILE = "data.json";
 const PT_DEVICES_FILE = "devices.json";
@@ -930,7 +930,7 @@ function ptShowLogin() {
   document.getElementById("root").innerHTML =
     '<div class="pt-login-gate"><div class="pt-login-card">' +
       '<div class="pt-login-icon">📋</div>' +
-      '<h1>嘟嘟の苗圃</h1>' +
+      '<h1>我的苗圃</h1>' +
       '<p class="pt-sub">请输入访问密码</p>' +
       '<form id="pt-login-form" autocomplete="off">' +
         '<input type="password" id="pt-login-pw" autofocus placeholder="密码" />' +
@@ -2384,13 +2384,13 @@ const PT_REWARD_MSGS = [
   "纸上得来终觉浅，绝知此事要躬行 —— 陆游","落红不是无情物，化作春泥更护花",
   "等闲识得东风面，万紫千红总是春","山高月小，水落石出 —— 苏轼",
   // 可爱
-  "嘟嘟为你骄傲！","摸摸头，辛苦啦","今天也很棒哦","给自己一个拥抱",
+  "做得好！","摸摸头，辛苦啦","今天也很棒哦","给自己一个拥抱",
   "奖励自己一杯奶茶吧","你是最棒的打工人","今天的你闪闪发光 ✨","努力的样子真好看",
   "比昨天更好了呢","小步快跑，冲冲冲","又解锁了一个成就","经验值 +100",
   "战斗力 MAX","你简直是效率怪兽","开心！又少了一件事","任务清单在瑟瑟发抖",
   "完成！啪的一下，很快啊","一个字：绝","太强了太强了","全村最靓的崽",
   "苗圃因你而美丽","给你的花浇点快乐水","完成任务的感觉，爽！","请接受来自苗圃的祝贺",
-  "嘟嘟的花又开了一朵","苗圃管理员，干得漂亮","你是苗圃里最勤劳的小蜜蜂",
+  "花又开了一朵","苗圃管理员，干得漂亮","你是苗圃里最勤劳的小蜜蜂",
   "花花看到你完成了任务很开心","给你比个心 ❤️","冲鸭！","吃颗糖奖励自己",
   "太厉害了叭","respect！","今天也是充实的一天",
   // 更多
@@ -2411,12 +2411,12 @@ const PT_REWARD_MSGS = [
 
 const PT_FREE_MSGS = [
   "休息一下","放松心情","深呼吸","享受此刻","阳光真好","微风拂面","花儿很美",
-  "慢下来也没关系","喝杯水吧","看看窗外","伸个懒腰","嘟嘟陪着你","苗圃很安静",
+  "慢下来也没关系","喝杯水吧","看看窗外","伸个懒腰","加油","苗圃很安静",
   "花在生长","时间在流淌","岁月静好","一切都好","今天也要开心","给自己一个微笑",
   "活在当下","风轻云淡","万物生长","鸟语花香","春风十里","清风明月","绿树成荫",
   "月明星稀","水天一色","山清水秀","星辰大海","诗和远方","面朝大海","春暖花开",
   "云淡风轻","花开花落，顺其自然","世界很大，慢慢来","听听风的声音","看看云的形状",
-  "今天的天空很蓝","给花儿浇浇水","阳光洒满苗圃","嘟嘟说：你辛苦啦","静静地，挺好",
+  "今天的天空很蓝","给花儿浇浇水","阳光洒满苗圃","辛苦啦","静静地，挺好",
   "发呆也是一种休息","什么都不想也可以","就这样待一会儿","时光正好","浮生半日闲",
 ];
 
@@ -3336,7 +3336,7 @@ function App() {
   return (
     <div ref={appWrapRef} className="pt-app-wrap" style={{ fontFamily: "'DM Sans', 'Noto Sans SC', sans-serif", maxWidth: 760, margin: "0 auto", padding: "calc(32px + env(safe-area-inset-top, 0px)) 20px calc(80px + env(safe-area-inset-bottom, 0px))", minHeight: "100vh", color: "#212529" }}>
       <div className="pt-app-header" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 24 }}>
-        <div><h1 style={{ fontSize: 28, fontWeight: 700, margin: 0, letterSpacing: -0.5 }}>嘟嘟の苗圃</h1><p className="pt-subtitle" style={{ fontSize: 13, color: "#868e96", margin: "6px 0 0" }}>{projects.length} 个项目 · {totalDone}/{totalAll} 任务完成</p></div>
+        <div><h1 style={{ fontSize: 28, fontWeight: 700, margin: 0, letterSpacing: -0.5 }}>我的苗圃</h1><p className="pt-subtitle" style={{ fontSize: 13, color: "#868e96", margin: "6px 0 0" }}>{projects.length} 个项目 · {totalDone}/{totalAll} 任务完成</p></div>
         <div className="pt-app-header-right" style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <button onClick={() => setSettings(s => ({ ...s, theme: s.theme === "dark" ? "light" : "dark" }))} title={settings.theme === "dark" ? "切换到白天" : "切换到黑夜"} style={{ background: "none", border: "1px solid #e9ecef", borderRadius: 6, padding: "5px 8px", cursor: "pointer", color: "#868e96", display: "flex", alignItems: "center" }}>{settings.theme === "dark" ? <SunIcon size={16} /> : <MoonIcon size={16} />}</button>
           <div className="pt-app-tabs" style={{ display: "flex", background: "#f1f3f5", borderRadius: 6, padding: 2 }}>
