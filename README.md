@@ -1,36 +1,36 @@
 # ProjectTracker — 我的苗圃
 
-A self-hosted, single-file task tracker with cloud sync via GitHub API.
+一个自托管的单文件任务管理器，支持通过 GitHub API 云同步。
 
-## Features
+## 功能
 
-- **Projects & Tasks** with subtasks, priorities, 4 status states (todo/doing/done/failed), recurring tasks, date ranges, tags
-- **Multiple Views**: Focus (sticky notes), Collections (link accumulator with AI conversation badges), Task list (today/week/calendar), Project overview, Stats (daily diff, week chart, garden visualization)
-- **Cloud Sync** via GitHub Personal Access Token — data stored in a `db` branch of your own repo
-- **Multi-device** support with device list, conflict detection
-- **Dark Mode** with one-click toggle
-- **Mobile-friendly** with swipe navigation, safe-area support, PWA installable
-- **Recycle Bin** for safe deletion and recovery
-- **Password Protection** (client-side SHA-256)
+- **项目 & 任务**：子任务、优先级（高/中/低）、4 种状态（待完成/完成中/已完成/失败）、重复任务、日期范围、标签
+- **多视图**：主题（便利贴）、积累（AI 对话链接收集，自动识别 ChatGPT/Claude/Gemini/NotebookLM 等来源）、任务列表（今日/本周/日历）、项目总览、统计（每日变化对比、周柱状图、花园可视化）
+- **云同步**：通过 GitHub Personal Access Token，数据存储在你自己 repo 的 `db` 分支
+- **多设备**：设备列表、冲突检测
+- **暗色主题**：一键切换
+- **手机友好**：左右滑动切换页面、安全区适配、可安装为 PWA
+- **回收站**：安全删除与恢复
+- **密码保护**（客户端 SHA-256）
 
-## Quick Start
+## 快速开始
 
-1. **Fork or clone** this repo to your own GitHub account
-2. Open `index.html` and edit the config near the top:
+1. **Fork** 这个 repo 到你自己的 GitHub 账号
+2. 打开 `index.html`，修改顶部的配置：
    ```js
-   const PT_REPO = "YOUR-USERNAME/ProjectTracker";  // your GitHub user/repo
+   const PT_REPO = "YOUR-USERNAME/ProjectTracker-public";  // ← 替换成你的 GitHub 用户名/仓库名
    ```
-3. **Deploy** via GitHub Pages, or open `index.html` locally in a browser
-4. On first load, you'll be prompted to set up cloud sync with a GitHub Personal Access Token (optional — works offline too)
+3. 通过 **GitHub Pages** 部署，或者直接在浏览器打开 `index.html`
+4. 首次打开时会提示配置云同步的 GitHub Token（可选——不配也能纯本地使用）
 
-## Default Password
+## 默认密码
 
-The default password is `password`. You can change it from inside the app (🔑 button, top-right).
+默认密码是 `password`，进入后可通过右上角 🔑 按钮修改。
 
-## Tech Stack
+## 技术栈
 
-Single `index.html` file. React 18 + Babel (loaded from CDN). No build step. Data persisted in `localStorage` + optional GitHub API sync.
+单个 `index.html` 文件。React 18 + Babel（从 CDN 加载）。无需构建。数据保存在 `localStorage` + 可选 GitHub API 同步。
 
-## License
+## 开源协议
 
 MIT
