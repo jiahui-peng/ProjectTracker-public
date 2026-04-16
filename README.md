@@ -15,13 +15,23 @@
 
 ## 快速开始
 
-1. **Fork** 这个 repo 到你自己的 GitHub 账号
-2. 打开 `index.html`，修改顶部的配置：
+> **注意**：请不要使用 GitHub 的 Fork 按钮——Fork 出来的仓库会是公开的，你的任务数据也会公开。请按以下步骤创建私有仓库：
+
+1. 在 GitHub 上 **新建一个 Private 仓库**（例如 `my-tracker`）
+2. 下载本项目的代码（点击 Code → Download ZIP，或 `git clone`）
+3. 打开 `index.html`，修改顶部的配置：
    ```js
-   const PT_REPO = "YOUR-USERNAME/ProjectTracker-public";  // ← 替换成你的 GitHub 用户名/仓库名
+   const PT_REPO = "你的用户名/my-tracker";  // ← 替换成你的 GitHub 用户名/仓库名
    ```
-3. 通过 **GitHub Pages** 部署，或者直接在浏览器打开 `index.html`
-4. 首次打开时会提示配置云同步的 GitHub Token（可选——不配也能纯本地使用）
+4. 把代码推送到你的私有仓库：
+   ```bash
+   cd my-tracker
+   git init && git add -A && git commit -m "init"
+   git remote add origin https://github.com/你的用户名/my-tracker.git
+   git push -u origin main
+   ```
+5. **部署**：开启 GitHub Pages（Settings → Pages → Source: main），或者直接在浏览器打开 `index.html`
+6. 首次打开时会提示配置云同步的 GitHub Token（可选——不配也能纯本地使用）
 
 ## 默认密码
 
